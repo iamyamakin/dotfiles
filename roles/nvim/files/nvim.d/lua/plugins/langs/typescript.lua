@@ -1,3 +1,9 @@
+local ts_lsp = vim.g.lazyvim_ts_lsp
+-- TS7 renamed the native server; nvim-lspconfig deprecates tsgo in favor of tsc.
+if ts_lsp == 'tsgo' then ts_lsp = 'tsc' end
+if ts_lsp ~= 'vtsls' and ts_lsp ~= 'tsc' then ts_lsp = 'vtsls' end
+vim.g.lazyvim_ts_lsp = ts_lsp
+
 return {
     {
         'mason-org/mason.nvim',
@@ -14,39 +20,20 @@ return {
         optional = true,
         opts = {
             servers = {
-                denols = {
-                    root_dir = function(fname)
-                        return require('lspconfig.util').root_pattern('deno.json', 'deno.jsonc')(fname)
-                    end,
-                    settings = {
-                        deno = {
-                            enable = true,
-                            lint = true,
-                            unstable = true,
-                            suggest = {
-                                imports = {
-                                    hosts = {
-                                        ['https://deno.land'] = true,
-                                        ['https://cdn.nest.land'] = true,
-                                        ['https://crux.land'] = true,
-                                    },
-                                },
-                            },
-                            inlayHints = {
-                                parameterNames = { enabled = 'all' },
-                                parameterTypes = { enabled = true },
-                                variableTypes = { enabled = true },
-                                propertyDeclarationTypes = { enabled = true },
-                                functionLikeReturnTypes = { enabled = true },
-                                enumMemberValues = { enabled = true },
-                            },
-                        },
-                    },
-                },
                 ts_ls = {
                     enabled = false,
                 },
+                tsserver = {
+                    enabled = false,
+                },
+                tsgo = {
+                    enabled = false,
+                },
+                tsc = {
+                    enabled = ts_lsp == 'tsc',
+                },
                 vtsls = {
+                    enabled = ts_lsp == 'vtsls',
                     filetypes = {
                         'javascript',
                         'javascriptreact',
@@ -86,7 +73,8 @@ return {
                         {
                             'gD',
                             function()
-                                local params = vim.lsp.util.make_position_params()
+                                local win = vim.api.nvim_get_current_win()
+                                local params = vim.lsp.util.make_position_params(win, 'utf-16')
 
                                 GlobalUtils.lsp.execute({
                                     command = 'typescript.goToSourceDefinition',
@@ -101,7 +89,7 @@ return {
                             function()
                                 GlobalUtils.lsp.execute({
                                     command = 'typescript.findAllFileReferences',
-                                    arguments = { vim.uri_from_bufnr(0) },
+                                    arguments = { GlobalUtils.uri.from_buf(0) },
                                     open = true,
                                 })
                             end,
@@ -129,7 +117,13 @@ return {
                         },
                         {
                             '<leader>cV',
-                            function() GlobalUtils.lsp.execute({ command = 'typescript.selectTypeScriptVersion' }) end,
+                            function()
+                                GlobalUtils.lsp.execute({
+                                    title = 'Select TypeScript Version',
+                                    filter = 'vtsls',
+                                    command = 'typescript.selectTypeScriptVersion',
+                                })
+                            end,
                             desc = 'Select TS workspace version',
                         },
                     },
@@ -138,30 +132,6 @@ return {
             setup = {
                 ts_ls = function() return false end,
                 vtsls = function(_, opts)
-                    if vim.lsp.config.denols and vim.lsp.config.vtsls then
-                        local resolve = function(server)
-                            local markers, root_dir =
-                                vim.lsp.config[server].root_markers, vim.lsp.config[server].root_dir
-
-                            vim.lsp.config(server, {
-                                root_dir = function(bufnr, on_dir)
-                                    local is_deno = vim.fs.root(bufnr, { 'deno.json', 'deno.jsonc' }) ~= nil
-
-                                    if is_deno == (server == 'denols') then
-                                        if root_dir then
-                                            return root_dir(bufnr, on_dir)
-                                        elseif type(markers) == 'table' then
-                                            local root = vim.fs.root(bufnr, markers)
-                                            return root and on_dir(root)
-                                        end
-                                    end
-                                end,
-                            })
-                        end
-
-                        resolve('denols')
-                        resolve('vtsls')
-                    end
                     GlobalUtils.lsp.on_attach(function(client, _)
                         client.commands['_typescript.moveToFileRefactoring'] = function(command, _)
                             local action, uri, range = unpack(command.arguments)
@@ -171,7 +141,7 @@ return {
                                     arguments = { action, uri, range, newf },
                                 })
                             end
-                            local fname = vim.uri_to_fname(uri)
+                            local fname = GlobalUtils.uri.to_fname(uri)
 
                             client.request('workspace/executeCommand', {
                                 command = 'typescript.tsserverRequest',
@@ -327,23 +297,6 @@ return {
                                 '!**/node_modules/**',
                             },
                         },
-                        {
-                            type = 'pwa-node',
-                            request = 'launch',
-                            name = 'Launch Deno file',
-                            program = '${file}',
-                            cwd = '${workspaceFolder}',
-                            runtimeExecutable = 'deno',
-                            runtimeArgs = { 'run', '--inspect-brk', '--allow-all' },
-                            attachSimplePort = 9229,
-                        },
-                        {
-                            type = 'pwa-node',
-                            request = 'attach',
-                            name = 'Attach to Deno',
-                            cwd = '${workspaceFolder}',
-                            attachSimplePort = 9229,
-                        },
                     }
                 end
             end
@@ -353,9 +306,6 @@ return {
     {
         'jay-babu/mason-nvim-dap.nvim',
         optional = true,
-        opts = {
-            automatic_installation = { exclude = { 'chrome' } },
-        },
     },
     {
         'nvim-mini/mini.icons',

@@ -1,3 +1,5 @@
-autoload -U promptinit; promptinit
-
-prompt pure
+autoload -Uz promptinit
+promptinit
+if (( ${prompt_themes[(Ie)pure]} )); then
+    prompt pure
+fi

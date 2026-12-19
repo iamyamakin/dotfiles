@@ -1,68 +1,61 @@
-local cache = {}
+local M = setmetatable({
+    cache = {},
+}, {
+    __call = function(m, ...) return m.get(...) end,
+})
 
-local function realpath(path)
-    if path == '' or path == nil then
-        return nil
-    end
+function M.realpath(path)
+    if path == '' or path == nil then return nil end
     path = vim.uv.fs_realpath(path) or path
 
     return GlobalUtils.norm(path)
 end
 
-local function bufpath(buf)
-    return realpath(vim.api.nvim_buf_get_name(assert(buf)))
+function M.bufpath(buf)
+    if not vim.api.nvim_buf_is_valid(assert(buf)) then return nil end
+
+    return M.realpath(vim.api.nvim_buf_get_name(buf))
 end
 
-local function cwd()
-    return realpath(vim.uv.cwd()) or ''
-end
+function M.cwd() return M.realpath(vim.uv.cwd()) or '' end
 
-local detectors = {
-    cwd = function()
-        return { vim.uv.cwd() }
-    end,
+M.detectors = {
+    cwd = function() return { vim.uv.cwd() } end,
     lsp = function(buf)
-        local buf_path = bufpath(buf)
+        local buf_path = M.bufpath(buf)
 
-        if not buf_path then
-            return {}
-        end
+        if not buf_path then return {} end
 
         local roots = {}
         local clients = GlobalUtils.lsp.get_clients({ bufnr = buf })
 
-        clients = vim.tbl_filter(function(client)
-            return not vim.tbl_contains(vim.g.root_lsp_ignore or {}, client.name)
-        end, clients)
+        clients = vim.tbl_filter(
+            function(client) return not vim.tbl_contains(vim.g.root_lsp_ignore or {}, client.name) end,
+            clients
+        )
         for _, client in pairs(clients) do
             local workspace = client.config.workspace_folders
 
             for _, ws in pairs(workspace or {}) do
-                roots[#roots + 1] = vim.uri_to_fname(ws.uri)
+                roots[#roots + 1] = GlobalUtils.uri.to_fname(ws.uri)
             end
-            if client.root_dir then
-                roots[#roots + 1] = client.root_dir
-            end
+            if client.root_dir then roots[#roots + 1] = client.root_dir end
         end
 
         return vim.tbl_filter(function(path)
-            path = GlobalUtils.norm(path)
+            local root = M.realpath(path)
 
-            return path and buf_path:find(path, 1, true) == 1
+            return root and vim.fs.relpath(root, buf_path) ~= nil
         end, roots)
     end,
     pattern = function(buf, patterns)
         patterns = type(patterns) == 'string' and { patterns } or patterns
 
-        local path = bufpath(buf) or vim.uv.cwd()
+        local path = M.bufpath(buf) or vim.uv.cwd()
         local pattern = vim.fs.find(function(name)
             for _, p in ipairs(patterns) do
-                if name == p then
-                    return true
-                end
-                if p:sub(1, 1) == '*' and name:find(vim.pesc(p:sub(2)) .. '$') then
-                    return true
-                end
+                if name == p then return true end
+                if p:sub(1, 1) == '*' and name:find(vim.pesc(p:sub(2)) .. '$') then return true end
             end
 
             return false
@@ -72,27 +65,29 @@ local detectors = {
     end,
 }
 
-local function resolve(spec)
-    if detectors[spec] then
-        return detectors[spec]
+M.spec = { 'lsp', { '.git', 'lua' }, 'cwd' }
+
+function M.resolve(spec)
+    if M.detectors[spec] then
+        return M.detectors[spec]
     elseif type(spec) == 'function' then
         return spec
     end
 
-    return function(buf)
-        return detectors.pattern(buf, spec)
-    end
+    return function(buf) return M.detectors.pattern(buf, spec) end
 end
 
-local function detect(opts)
+function M.detect(opts)
     opts = opts or {}
-    opts.spec = opts.spec or type(vim.g.root_spec) == 'table' and vim.g.root_spec or { 'lsp', { '.git', 'lua' }, 'cwd' }
+    opts.spec = opts.spec or type(vim.g.root_spec) == 'table' and vim.g.root_spec or M.spec
     opts.buf = (opts.buf == nil or opts.buf == 0) and vim.api.nvim_get_current_buf() or opts.buf
+
+    if not vim.api.nvim_buf_is_valid(opts.buf) then return {} end
 
     local result = {}
 
     for _, spec in ipairs(opts.spec) do
-        local paths = resolve(spec)(opts.buf)
+        local paths = M.resolve(spec)(opts.buf)
 
         paths = paths or {}
         paths = type(paths) == 'table' and paths or { paths }
@@ -100,53 +95,88 @@ local function detect(opts)
         local roots = {}
 
         for _, p in ipairs(paths) do
-            local pp = realpath(p)
-            if pp and not vim.tbl_contains(roots, pp) then
-                roots[#roots + 1] = pp
-            end
+            local pp = M.realpath(p)
+            if pp and not vim.tbl_contains(roots, pp) then roots[#roots + 1] = pp end
         end
         table.sort(roots, function(a, b) return #a > #b end)
         if #roots > 0 then
             result[#result + 1] = { spec = spec, paths = roots }
-            if opts.all == false then
-                break
-            end
+            if opts.all == false then break end
         end
     end
 
     return result
 end
 
-local function get(opts)
+function M.info()
+    local spec = type(vim.g.root_spec) == 'table' and vim.g.root_spec or M.spec
+    local roots = M.detect({ all = true })
+    local lines = {}
+    local first = true
+
+    for _, root in ipairs(roots) do
+        for _, path in ipairs(root.paths) do
+            lines[#lines + 1] = ('- [%s] `%s` **(%s)**'):format(
+                first and 'x' or ' ',
+                path,
+                type(root.spec) == 'table' and table.concat(root.spec, ', ') or root.spec
+            )
+            first = false
+        end
+    end
+
+    lines[#lines + 1] = '```lua'
+    lines[#lines + 1] = 'vim.g.root_spec = ' .. vim.inspect(spec)
+    lines[#lines + 1] = '```'
+
+    GlobalUtils.info(lines, { title = 'GlobalUtils Roots' })
+
+    return roots[1] and roots[1].paths[1] or vim.uv.cwd()
+end
+
+function M.setup()
+    vim.api.nvim_create_user_command(
+        'LazyRoot',
+        function() M.info() end,
+        { desc = 'Show root detection candidates for the current buffer' }
+    )
+
+    vim.api.nvim_create_autocmd({ 'LspAttach', 'BufWritePost', 'DirChanged', 'BufEnter', 'BufWipeout' }, {
+        group = vim.api.nvim_create_augroup('globalutils_root_cache', { clear = true }),
+        callback = function(event)
+            if event.buf and event.buf > 0 then
+                M.cache[event.buf] = nil
+            else
+                M.cache = {}
+            end
+        end,
+    })
+end
+
+function M.get(opts)
     opts = opts or {}
 
-    local buf = opts.buf or vim.api.nvim_get_current_buf()
-    local result = cache[buf]
+    local buf = (opts.buf == nil or opts.buf == 0) and vim.api.nvim_get_current_buf() or opts.buf
+    if not vim.api.nvim_buf_is_valid(buf) then return M.cwd() end
+
+    local result = M.cache[buf]
 
     if not result then
-        local roots = detect({ all = false, buf = buf })
+        local roots = M.detect({ all = false, buf = buf })
 
         result = roots[1] and roots[1].paths[1] or vim.uv.cwd()
-        cache[buf] = result
+        M.cache[buf] = result
     end
 
     return result
 end
 
-local function git()
-  local root = get()
-  local git_root = vim.fs.find('.git', { path = root, upward = true })[1]
-  local result = git_root and vim.fn.fnamemodify(git_root, ':h') or root
+function M.git()
+    local root = M.get()
+    local git_root = vim.fs.find('.git', { path = root, upward = true })[1]
+    local result = git_root and vim.fn.fnamemodify(git_root, ':h') or root
 
-  return result
+    return result
 end
 
-return setmetatable({
-    cwd = cwd,
-    get = get,
-    git = git,
-}, {
-  __call = function(m, ...)
-    return m.get(...)
-  end,
-})
+return M

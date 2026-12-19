@@ -1,6 +1,6 @@
 return {
     'nvim-mini/mini-git',
-    main = "mini.git",
+    main = 'mini.git',
     version = '*',
     event = 'VeryLazy',
     opts = {
@@ -30,11 +30,9 @@ return {
     keys = {
         {
             '<leader>gr',
-            function()
-                require('mini.git').show_at_cursor()
-            end,
+            function() require('mini.git').show_at_cursor() end,
             desc = 'Git show_at_cursor',
-            mode = { 'n', 'x' }
+            mode = { 'n', 'x' },
         },
     },
 }

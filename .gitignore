@@ -8,4 +8,17 @@
 [._]sw[a-p]
 
 .ansible
-configs/nvim/plugin
+
+# Neovim's own server-start warnings; regenerated on every launch.
+nvim.log
+
+# Local tool state: agent/planning artifacts, token logs, skill definitions and
+# openspec changes — machine-generated, not part of the dotfiles themselves.
+.codegraph/
+.codex/
+.map/
+.agents/
+.claude/
+.qwen/
+openspec/
+.mcp.json

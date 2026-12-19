@@ -5,9 +5,7 @@ return {
         options = {
             always_show_bufferline = false,
             close_command = function(n) Snacks.bufdelete(n) end,
-            get_element_icon = function(opts)
-                return GlobalUtils.icons.ft[opts.filetype]
-            end,
+            get_element_icon = function(opts) return GlobalUtils.icons.ft[opts.filetype] end,
             diagnostics = 'nvim_lsp',
             diagnostics_indicator = function(_, _, diag)
                 local icons = GlobalUtils.icons.diagnostics
@@ -18,13 +16,7 @@ return {
             end,
             offsets = {
                 {
-                    filetype = 'neo-tree',
-                    text = 'Neo-tree',
-                    highlight = 'Directory',
-                    text_align = 'left',
-                },
-                {
-                    filetype = "snacks_layout_box",
+                    filetype = 'snacks_layout_box',
                 },
             },
             right_mouse_command = function(n) Snacks.bufdelete(n) end,
@@ -50,9 +42,7 @@ return {
         require('bufferline').setup(opts)
         vim.api.nvim_create_autocmd({ 'BufAdd', 'BufDelete' }, {
             callback = function()
-                vim.schedule(function()
-                    pcall(nvim_bufferline)
-                end)
+                vim.schedule(function() pcall(nvim_bufferline) end)
             end,
         })
     end,

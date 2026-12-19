@@ -1,8 +1,22 @@
 ---
+# Two OS groups under one parent. Each host belongs to EXACTLY ONE of them, so there is no
+# sibling-group merge and no reliance on Ansible's alphabetical ordering for group_vars
+# precedence: dotfiles/ holds what both share, personal/ and linux/ hold what differs.
+#
+# Both hosts are the local machine (ansible_connection: local); they are separate entries so
+# the two variable sets cannot leak into each other. Select one with -l:
+#   -l personal   macOS  (make personal-install / make uninstall do this)
+#   -l linux      the Ubuntu container (the container target does this)
 all:
   children:
-    personal:
-      hosts:
-        localhost:
-          ansible_connection: local
+    dotfiles:
+      children:
+        personal:
+          hosts:
+            localhost:
+              ansible_connection: local
+        linux:
+          hosts:
+            linux-local:
+              ansible_connection: local
 ...

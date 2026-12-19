@@ -1,0 +1,47 @@
+---
+# Variables for the Linux (Ubuntu container) group. The macOS set is personal.yaml; each host
+# is in exactly one group, so the two files never merge and never need to agree.
+#
+# brew_prefix is not set here: dotfiles.yaml reads HOMEBREW_PREFIX from the environment, and
+# the Dockerfile exports /home/linuxbrew/.linuxbrew under exactly that name.
+expected_system: Linux
+brew_has_casks: false
+osx_defaults_available: false
+zsh_restore_shell: /bin/bash
+
+# Set -e brew_minimal=true for a fast iteration cycle (about 10 minutes against about 12 for
+# the full list once git is pinned to HTTP/1.1; every formula in the list has an arm64_linux
+# bottle). The minimal set is exactly what the roles themselves need to function, so
+# install/uninstall parity is still exercised end to end -- only the breadth shrinks.
+brew_minimal: false
+
+# A container starts from a fresh Homebrew clone, so its index is already current and
+# `brew update` only adds a git fetch from github.com. That fetch was the least reliable
+# step here until the Dockerfile pinned git to HTTP/1.1; skipping it stays the cheaper choice.
+brew_update: false
+
+brew_packages:
+  # homebrew_cask does not exist on Linux and every cask in the macOS list is a GUI app.
+  casks: []
+  # The only tap in the inventory serves a macOS-only formula. The untap-after-formulas order
+  # in roles/brew was still exercised here once, with hashicorp/tap added temporarily: taps
+  # came off only after `Remove brew formulas`, and parity held.
+  taps: []
+  formulas: "{{ brew_formulas_minimal if brew_minimal | bool else brew_formulas_linux }}"
+
+brew_formulas_minimal:
+  # ansible.posix.synchronize (roles/nvim, roles/zsh, roles/kitty) shells out to rsync.
+  # macOS ships it; a stock Ubuntu image does not, so a Linux run dies with
+  # "Failed to find required executable rsync" the moment the first role syncs a config.
+  # roles/brew runs before those three in the play, so installing it here is enough.
+  - rsync
+  - git
+  - zsh
+  - neovim
+  - tmux
+  - ripgrep
+
+# Everything in the common list plus what a stock Ubuntu image lacks. rsync is required by
+# ansible.posix.synchronize (roles/nvim, roles/zsh, roles/kitty); macOS ships it, Ubuntu does not.
+brew_formulas_linux: "{{ brew_formulas_common + ['rsync'] }}"
+...

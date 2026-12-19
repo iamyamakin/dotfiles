@@ -1,4 +1,17 @@
-local supported = {}
+local supported = {
+    'css',
+    'graphql',
+    'html',
+    'javascript',
+    'javascriptreact',
+    'json',
+    'markdown',
+    'markdown.mdx',
+    'typescript',
+    'typescriptreact',
+    'vue',
+    'yaml',
+}
 
 local function has_config(ctx)
     vim.fn.system({ 'prettier', '--find-config-path', ctx.filename })
@@ -9,14 +22,10 @@ end
 local function has_parser(ctx)
     local ft = vim.bo[ctx.buf].filetype
 
-    if vim.tbl_contains(supported, ft) then
-        return true
-    end
+    if vim.tbl_contains(supported, ft) then return true end
 
     local ret = vim.fn.system({ 'prettier', '--file-info', ctx.filename })
-    local ok, parser = pcall(function()
-        return vim.fn.json_decode(ret).inferredParser
-    end)
+    local ok, parser = pcall(function() return vim.fn.json_decode(ret).inferredParser end)
 
     return ok and parser and parser ~= vim.NIL
 end
@@ -46,9 +55,7 @@ return {
 
             opts.formatters = opts.formatters or {}
             opts.formatters.prettier = {
-                condition = function(_, ctx)
-                    return has_parser(ctx) and has_config(ctx)
-                end,
+                condition = function(_, ctx) return has_parser(ctx) and has_config(ctx) end,
             }
         end,
     },

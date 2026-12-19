@@ -19,30 +19,22 @@ return {
         },
     },
     init = function()
-        GlobalUtils.on_very_lazy(function()
-            GlobalUtils.format.register({
-                name = 'conform.nvim',
-                priority = 100,
-                primary = true,
-                format = function(buf)
-                    require('conform').format({ bufnr = buf })
-                end,
-                sources = function(buf)
-                    local ret = require('conform').list_formatters(buf)
+        GlobalUtils.format.register({
+            name = 'conform.nvim',
+            priority = 100,
+            primary = true,
+            format = function(buf) require('conform').format({ bufnr = buf }) end,
+            sources = function(buf)
+                local ret = require('conform').list_formatters(buf)
 
-                    return vim.tbl_map(function(v)
-                        return v.name
-                    end, ret)
-                end,
-            })
-        end)
+                return vim.tbl_map(function(v) return v.name end, ret)
+            end,
+        })
     end,
     keys = {
         {
             '<leader>cF',
-            function()
-                require('conform').format({ formatters = { 'injected' }, timeout_ms = 3000 })
-            end,
+            function() require('conform').format({ formatters = { 'injected' }, timeout_ms = 3000 }) end,
             mode = { 'n', 'x' },
             desc = 'Format Injected Langs',
         },

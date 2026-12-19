@@ -1,8 +1,16 @@
 [user]
     email = {{ git_config.user.email }}
     name = {{ git_config.user.name }}
+{% if git_config.user.signingkey | default('') %}
+    signingkey = {{ git_config.user.signingkey }}
+[gpg]
+    format = ssh
 [commit]
     gpgsign = true
+{% else %}
+[commit]
+    gpgsign = false
+{% endif %}
 [core]
     editor = nvim
 [branch]

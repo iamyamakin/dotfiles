@@ -14,9 +14,7 @@ return {
         },
         setup = {
             eslint = function()
-                if not auto_format then
-                    return
-                end
+                if not auto_format then return end
 
                 local formatter = GlobalUtils.lsp.formatter({
                     filter = 'eslint',

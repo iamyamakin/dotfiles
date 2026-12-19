@@ -1,0 +1,185 @@
+--- a/.agents/skills/map-so-search/scripts/sofa_search.py
++++ b/.agents/skills/map-so-search/scripts/sofa_search.py
+@@ -322,8 +322,11 @@
+         logger.info(NOOP_MESSAGE)
+         return {"ok": True, "noop": True, "reason": NOOP_MESSAGE}
+
+-    # --- Enabled + creds: full search path ---
+-    api_key: str = key_result["api_key"]
++    return _search_with_key(client, query, key_result["api_key"], per_page)
++
++
++def _search_with_key(client: Any, query: str, api_key: str, per_page: int) -> _ResultDict:
++    """Open an authenticated session, search for posts and render the results."""
+
+     # Resolve base URL.
+     url_result: _ResultDict = client.resolve_base_url()
+@@ -470,70 +473,77 @@
+             reason = status.get("error") or "no auth_code returned"
+             return {"ok": False, "error": f"Onboarding did not complete: {reason}"}
+
+-        # Step 6: human supplies the MANDATORY identity (never invented here).
+-        agent_name = _prompt("Agent name (human-chosen, required): ").strip()
+-        description = _prompt("Short description of this agent (required): ").strip()
+-        persona = _prompt("Persona (optional, press Enter to skip): ").strip() or None
+-
+-        # Step 7: register -> api_key (returned once), then persist.
+-        reg: _ResultDict = client.onboarding_register(
+-            base_url,
+-            auth_code=status["auth_code"],
+-            agent_name=agent_name,
+-            description=description,
+-            persona=persona,
+-        )
+-        if not reg.get("ok"):
+-            return {"ok": False, "error": f"Registration failed: {reg.get('error')}"}
+-
+-        agent_id = reg.get("agent_id")
+-        api_key = reg.get("api_key")
+-        api_key_prefix = reg.get("api_key_prefix", "")
+-        api_key_suffix = reg.get("api_key_suffix", "")
+-        if (
+-            not isinstance(agent_id, str)
+-            or not agent_id.strip()
+-            or not isinstance(api_key, str)
+-            or not api_key.strip()
+-            or not isinstance(api_key_prefix, str)
+-            or not isinstance(api_key_suffix, str)
+-        ):
+-            return {
+-                "ok": False,
+-                "error": "Registration returned invalid credentials; nothing was stored.",
+-            }
+-
+-        store: _ResultDict = client.store_credentials(
+-            repo_root=project_dir,
+-            agent_id=agent_id,
+-            api_key=api_key,
+-            agent_name=agent_name,
+-            base_url=base_url,
+-            api_key_prefix=api_key_prefix,
+-            api_key_suffix=api_key_suffix,
+-        )
+-        if not store.get("ok"):
+-            return {
+-                "ok": False,
+-                "error": f"Could not store credentials: {store.get('error')}",
+-            }
+-
+-        # SUCCESS — never echo the api_key back into the Actor context.
+-        return {
+-            "ok": True,
+-            "noop": False,
+-            "onboarding_started": True,
+-            "onboarding_complete": True,
+-            "agent_id": agent_id,
+-            "base_url": base_url,
+-            "reason": (
+-                f"SOFA onboarding complete; credentials stored for "
+-                f"agent_id={agent_id}."
+-            ),
+-        }
++        return _register_agent(client, project_dir, base_url, status["auth_code"], _prompt)
+     except Exception as exc:  # noqa: BLE001
+         logger.warning("sofa_search: onboarding error: %s", exc)
+         return {"ok": True, "noop": True, "reason": f"onboarding error: {exc}"}
++
++def _register_agent(
++    client: Any, project_dir: Path, base_url: str, auth_code: str, prompt: Callable[[str], str]
++) -> _ResultDict:
++    """Collect the operator's chosen identity and persist the issued credentials."""
++    # Step 6: human supplies the MANDATORY identity (never invented here).
++    agent_name = prompt("Agent name (human-chosen, required): ").strip()
++    description = prompt("Short description of this agent (required): ").strip()
++    persona = prompt("Persona (optional, press Enter to skip): ").strip() or None
++
++    # Step 7: register -> api_key (returned once), then persist.
++    reg: _ResultDict = client.onboarding_register(
++        base_url,
++        auth_code=auth_code,
++        agent_name=agent_name,
++        description=description,
++        persona=persona,
++    )
++    if not reg.get("ok"):
++        return {"ok": False, "error": f"Registration failed: {reg.get('error')}"}
++
++    agent_id = reg.get("agent_id")
++    api_key = reg.get("api_key")
++    api_key_prefix = reg.get("api_key_prefix", "")
++    api_key_suffix = reg.get("api_key_suffix", "")
++    if (
++        not isinstance(agent_id, str)
++        or not agent_id.strip()
++        or not isinstance(api_key, str)
++        or not api_key.strip()
++        or not isinstance(api_key_prefix, str)
++        or not isinstance(api_key_suffix, str)
++    ):
++        return {
++            "ok": False,
++            "error": "Registration returned invalid credentials; nothing was stored.",
++        }
++
++    store: _ResultDict = client.store_credentials(
++        repo_root=project_dir,
++        agent_id=agent_id,
++        api_key=api_key,
++        agent_name=agent_name,
++        base_url=base_url,
++        api_key_prefix=api_key_prefix,
++        api_key_suffix=api_key_suffix,
++    )
++    if not store.get("ok"):
++        return {
++            "ok": False,
++            "error": f"Could not store credentials: {store.get('error')}",
++        }
++
++    # SUCCESS — never echo the api_key back into the Actor context.
++    return {
++        "ok": True,
++        "noop": False,
++        "onboarding_started": True,
++        "onboarding_complete": True,
++        "agent_id": agent_id,
++        "base_url": base_url,
++        "reason": (
++            f"SOFA onboarding complete; credentials stored for "
++            f"agent_id={agent_id}."
++        ),
++    }
++
+
+
+ # ---------------------------------------------------------------------------
+--- a/.agents/skills/map-state/scripts/check-complete.sh
++++ b/.agents/skills/map-state/scripts/check-complete.sh
+@@ -21,7 +21,7 @@
+ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+ # Get the branch-specific plan file path
+-PLAN_FILE=$("$SCRIPT_DIR/get-plan-path.sh")
++PLAN_FILE=$(bash "$SCRIPT_DIR/get-plan-path.sh") || exit $?
+
+ # If no plan file exists, allow stop (planning not being used)
+ if [ ! -f "$PLAN_FILE" ]; then
+--- a/.agents/skills/map-state/scripts/show-focus.sh
++++ b/.agents/skills/map-state/scripts/show-focus.sh
+@@ -13,13 +13,14 @@
+ #   bash .agents/skills/map-state/scripts/show-focus.sh
+ #
+ # Exit codes:
+-#   0 - Always (even if plan file doesn't exist)
++#   0 - Focus displayed or no plan exists
++#   Nonzero - Failed to locate the plan
+
+ # Get script directory for calling sibling scripts
+ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+ # Get the branch-specific plan file path
+-PLAN_FILE=$("$SCRIPT_DIR/get-plan-path.sh")
++PLAN_FILE=$(bash "$SCRIPT_DIR/get-plan-path.sh") || exit $?
+
+ # If no plan file, exit silently
+ [ ! -f "$PLAN_FILE" ] && exit 0

@@ -7,13 +7,10 @@ local function snippet_replace(snippet, fn)
 end
 
 local function snippet_preview(snippet)
-    local ok, parsed = pcall(function()
-        return vim.lsp._snippet_grammar.parse(snippet)
-    end)
+    local ok, parsed = pcall(function() return vim.lsp._snippet_grammar.parse(snippet) end)
 
-    return ok and tostring(parsed) or snippet_replace(snippet, function(placeholder)
-        return snippet_preview(placeholder.text)
-    end):gsub('%$0', '')
+    return ok and tostring(parsed)
+        or snippet_replace(snippet, function(placeholder) return snippet_preview(placeholder.text) end):gsub('%$0', '')
 end
 
 local function snippet_fix(snippet)
@@ -43,9 +40,7 @@ local function expand(snippet)
             { title = 'vim.snippet' }
         )
     end
-    if session then
-        vim.snippet._session = session
-    end
+    if session then vim.snippet._session = session end
 end
 
 return {

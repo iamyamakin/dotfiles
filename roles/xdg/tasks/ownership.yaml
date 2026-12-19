@@ -1,0 +1,21 @@
+---
+# State lives outside configurable XDG roots so changing .zshenv exports does not
+# lose the original file's provenance. Missing state always means preserve.
+- name: "Track deployment ownership: {{ ownership_action ~ ' ' ~ ownership_target }}"
+  ansible.builtin.script:
+    cmd: >-
+      {{ (role_path ~ '/../../scripts/deployment-ownership.py') | quote }}
+      {{ ownership_action | quote }}
+      {{ (ansible_facts['env']['HOME'] + '/.dotfiles-ownership') | quote }}
+      {{ ownership_target | quote }}
+      {% if ansible_check_mode %}--check{% endif %}
+      {% if ownership_parent_will_be_created | default(false) %}--parent-will-be-created{% endif %}
+      {% if ownership_source is defined %}--source {{ ownership_source | quote }}{% endif %}
+      {% if ownership_verify_contents | default(false) %}--verify-contents{% endif %}
+      {% for pattern in ownership_excludes | default([]) %}--exclude {{ pattern | quote }} {% endfor %}
+    executable: "{{ ansible_facts['python']['executable'] }}"
+  register: xdg_ownership_result
+  changed_when: "'changed=true' in xdg_ownership_result.stdout"
+  check_mode: false
+  when: not ansible_check_mode or ownership_action in ['sync', 'unsync', 'sync-file', 'seed-file', 'restore-file']
+...

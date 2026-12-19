@@ -1,3 +1,13 @@
 ---
 osx_screenshots_dir: "{{ ansible_facts['env']['HOME'] }}/Pictures/Screenshots"
+osx_preferences:
+  - { domain: com.apple.screencapture, key: location, value: "{{ osx_screenshots_dir }}" }
+  - { domain: com.apple.finder, key: DSDontWriteNetworkStores, value: true }
+  - { domain: com.apple.finder, key: DSDontWriteUSBStores, value: true }
+  - { domain: NSGlobalDomain, key: AppleShowAllExtensions, value: true }
+  - { domain: com.apple.finder, key: AppleShowAllFiles, value: true }
+  - { domain: com.apple.screensaver, key: askForPassword, value: 1 }
+  - { domain: com.apple.screensaver, key: askForPasswordDelay, value: 0 }
+  - { domain: com.apple.appleseed.FeedbackAssistant, key: Autogather, value: false }
+  - { domain: com.apple.AdLib, key: allowApplePersonalizedAdvertising, value: 0 }
 ...

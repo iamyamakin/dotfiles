@@ -8,5 +8,7 @@ return {
 
         require('snacks').setup(opts)
         vim.notify = notify
+        vim.ui.select = Snacks.picker.select
+        vim.ui.input = Snacks.input.input
     end,
 }

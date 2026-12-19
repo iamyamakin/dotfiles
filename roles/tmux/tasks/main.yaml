@@ -1,12 +1,22 @@
 ---
-- name: Ensure tmux data directory is exist
-  ansible.builtin.file:
-    path: "{{ xdg_data_home }}/tmux"
-    mode: '0700'
-    state: directory
+- name: Manage tmux configuration files
+  ansible.builtin.include_tasks: "{{ role_path }}/../xdg/tasks/ownership.yaml"
+  vars:
+    ownership_action: "{{ 'sync' if desired_state == 'present' else 'unsync' }}"
+    ownership_target: "{{ xdg_config_home }}/tmux"
+    ownership_source: "{{ role_path }}/files"
+
+- name: Capture the tmux plugin parent directories
+  ansible.builtin.include_tasks: "{{ role_path }}/../xdg/tasks/ownership.yaml"
+  vars:
+    ownership_action: capture-dir
+    ownership_target: "{{ item }}"
+  loop:
+    - "{{ xdg_data_home }}/tmux"
+    - "{{ xdg_data_home }}/tmux/plugins"
   when: desired_state == 'present'
 
-- name: Checkout tmux plugins
+- name: Manage the tmux plugin manager checkout
   ansible.builtin.include_role:
     name: git
     tasks_from: checkout
@@ -15,29 +25,12 @@
       - repo: 'https://github.com/tmux-plugins/tpm.git'
         dest: "{{ xdg_data_home }}/tmux/plugins/tpm"
 
-- name: Remove tmux data
-  ansible.builtin.file:
-    path: "{{ xdg_data_home }}/tmux"
-    state: absent
-  when: desired_state == 'absent'
-
-- name: Ensure tmux config directory is exist
-  ansible.builtin.file:
-    path: "{{ xdg_config_home }}/tmux"
-    mode: '0700'
-    state: directory
-  when: desired_state == 'present'
-
-- name: Setup tmux config
-  ansible.builtin.copy:
-    src: files/tmux.conf.j2
-    dest: "{{ xdg_config_home }}/tmux/tmux.conf"
-    mode: '0600'
-  when: desired_state == 'present'
-
-- name: Remove tmux config
-  ansible.builtin.file:
-    path: "{{ xdg_config_home }}/tmux"
-    state: absent
-  when: desired_state == 'absent'
+- name: Track or remove empty tmux plugin parent directories
+  ansible.builtin.include_tasks: "{{ role_path }}/../xdg/tasks/ownership.yaml"
+  vars:
+    ownership_action: "{{ 'record-dir' if desired_state == 'present' else 'remove-empty-dir' }}"
+    ownership_target: "{{ item }}"
+  loop:
+    - "{{ xdg_data_home }}/tmux/plugins"
+    - "{{ xdg_data_home }}/tmux"
 ...

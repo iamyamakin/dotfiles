@@ -1,3 +1,10 @@
 ---
+# Consumed by the zsh_exports loop in templates/zshenv.j2. Defaulted to empty so the role is self-contained:
+# without this, any play that includes roles/zsh without inventory/group_vars/personal.yaml
+# — the Linux container run among them — dies rendering the template on an undefined variable.
+# Deliberately empty and identity-free; real exports live in the inventory, not in a role default.
+zsh_exports: []
+# System shell used when no original was recorded or the original is also being removed.
+zsh_restore_shell: /bin/sh
 zsh_bin: "{{ brew_prefix }}/bin/zsh"
 ...

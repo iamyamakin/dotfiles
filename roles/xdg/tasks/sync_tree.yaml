@@ -1,0 +1,46 @@
+---
+# Deploys a directory tree from a role into an XDG location and keeps the two identical:
+# files deleted from the source are deleted from the destination (copy never removes them).
+# checksum, not size+mtime: a git checkout rewrites mtimes and would report 'changed' every run.
+# Permissions are set afterwards with ansible.builtin.file rather than rsync --chmod because
+# macOS ships openrsync, whose --chmod rejects octal forms and ignores combined D/F rules.
+#
+# Required: sync_src   absolute source directory, trailing slash
+#           sync_dest  absolute destination directory, trailing slash
+# Optional: sync_excludes  list of rsync exclude patterns; excluded paths are also protected
+#                          from --delete, which is how operator-written files survive a run
+# Opt-in ownership mode preserves arbitrary local additions and deletes only
+# unchanged files named by the previous deployment manifest.
+- name: Synchronize only deployment-owned files
+  ansible.builtin.include_tasks: "{{ role_path }}/../xdg/tasks/ownership.yaml"
+  vars:
+    ownership_action: sync
+    ownership_target: "{{ sync_dest | regex_replace('/+$', '') }}"
+    ownership_source: "{{ sync_src }}"
+    ownership_excludes: "{{ sync_excludes | default([]) }}"
+  when: sync_owned | default(false)
+
+- name: Ensure the destination directory exists at {{ sync_dest }}
+  ansible.builtin.file:
+    path: "{{ sync_dest }}"
+    mode: '0700'
+    state: directory
+  when: not (sync_owned | default(false))
+
+- name: Synchronize the source tree into {{ sync_dest }}
+  ansible.posix.synchronize:
+    src: "{{ sync_src }}"
+    dest: "{{ sync_dest }}"
+    delete: true
+    recursive: true
+    checksum: true
+    rsync_opts: "{{ sync_excludes | default([]) | map('regex_replace', '^', '--exclude=') | list }}"
+  when: not (sync_owned | default(false))
+
+- name: Enforce permissions under {{ sync_dest }}
+  ansible.builtin.file:
+    path: "{{ sync_dest }}"
+    mode: 'u=rwX,go='
+    recurse: true
+  when: not (sync_owned | default(false))
+...

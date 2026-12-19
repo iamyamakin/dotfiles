@@ -20,7 +20,7 @@ local function check_methods(client, buffer)
     for method, clients in pairs(supports_method) do
         clients[client] = clients[client] or {}
         if not clients[client][buffer] then
-            if client:supports_method(method, { bufnr = buffer }) then
+            if client:supports_method(method, buffer) then
                 clients[client][buffer] = true
                 vim.api.nvim_exec_autocmds('User', {
                     pattern = 'LspSupportsMethod',
@@ -42,34 +42,45 @@ local function execute(opts)
             params = params,
         })
     else
-        vim.lsp.buf_request(0, 'workspace/executeCommand', params, opts.handler)
+        local filter = opts.filter or {}
+        filter = type(filter) == 'string' and { name = filter } or filter
+        local buffer = vim.api.nvim_get_current_buf()
+        local client = vim.lsp.get_clients(vim.tbl_extend('force', {}, filter, { bufnr = buffer }))[1]
+
+        if not client then
+            GlobalUtils.warn('No LSP client available for command: ' .. opts.command)
+            return
+        end
+
+        params.title = opts.title
+        return client:exec_cmd(params, { bufnr = buffer }, opts.handler)
     end
 end
 
 local function get_clients(opts)
     local result = vim.lsp.get_clients(opts)
 
-    if opts and opts.filter then
-        result = vim.tbl_filter(opts.filter, result)
-    end
+    if opts and opts.filter then result = vim.tbl_filter(opts.filter, result) end
 
     return result
 end
 
 local function format(opts)
-    local lspconfig_format = GlobalUtils.opts('nvim-lspconfig').format or {}
-    local conform_format = GlobalUtils.opts('conform.nvim').format or {}
+    local defaults = GlobalUtils.opts('nvim-lspconfig').format or {}
+    vim.lsp.buf.format(vim.tbl_extend('force', {}, defaults, opts or {}))
+end
 
-    opts = opts or {}
-    opts = vim.tbl_deep_extend('force', {}, opts, lspconfig_format, conform_format)
-    opts.formatters = {}
-    require('conform').format(opts)
+local function uses_default_formatter(client)
+    for _, registered in ipairs(GlobalUtils.format.formatters) do
+        if registered.primary == false and registered.filter == client.name then return false end
+    end
+    return true
 end
 
 local function formatter(opts)
     opts = opts or {}
 
-    local filter = opts.filter or {}
+    local filter = opts.filter or { filter = uses_default_formatter }
 
     filter = type(filter) == 'string' and { name = filter } or filter
 
@@ -77,15 +88,16 @@ local function formatter(opts)
         name = 'LSP',
         primary = true,
         priority = 1,
-        format = function(buf)
-            format(GlobalUtils.merge({}, filter, { bufnr = buf }))
-        end,
+        format = function(buf) format(GlobalUtils.merge({}, filter, { bufnr = buf })) end,
         sources = function(buf)
             local clients = get_clients(GlobalUtils.merge({}, filter, { bufnr = buf }))
-            local result = vim.tbl_filter(function(client)
-                return client:supports_method('textDocument/formatting')
-                or client:supports_method('textDocument/rangeFormatting')
-            end, clients)
+            local result = vim.tbl_filter(
+                function(client)
+                    return client:supports_method('textDocument/formatting')
+                        or client:supports_method('textDocument/rangeFormatting')
+                end,
+                clients
+            )
 
             return vim.tbl_map(function(client) return client.name end, result)
         end,
@@ -94,9 +106,7 @@ local function formatter(opts)
     return GlobalUtils.merge(result, opts)
 end
 
-local function get_config(server)
-    return rawget(require('lspconfig.configs'), server)
-end
+local function get_config(server) return rawget(require('lspconfig.configs'), server) end
 
 local function is_enabled(server)
     local config = get_config(server)
@@ -110,9 +120,7 @@ local function on_attach(fn, name)
             local buffer = args.buf
             local client = vim.lsp.get_client_by_id(args.data.client_id)
 
-            if client and (not name or client.name == name) then
-                return fn(client, buffer)
-            end
+            if client and (not name or client.name == name) then return fn(client, buffer) end
         end,
     })
 end
@@ -124,9 +132,7 @@ local function on_dynamic_capability(fn, opts)
         callback = function(args)
             local client = vim.lsp.get_client_by_id(args.data.client_id)
 
-            if client then
-                return fn(client, args.data.buffer)
-            end
+            if client then return fn(client, args.data.buffer) end
         end,
     })
 end
@@ -140,9 +146,7 @@ local function on_supports_method(method, fn)
             local client = vim.lsp.get_client_by_id(args.data.client_id)
             local buffer = args.data.buffer
 
-            if client and method == args.data.method then
-                return fn(client, buffer)
-            end
+            if client and method == args.data.method then return fn(client, buffer) end
         end,
     })
 end
@@ -167,6 +171,16 @@ local function setup()
     end
     on_attach(check_methods)
     on_dynamic_capability(check_methods)
+    vim.api.nvim_create_autocmd('LspDetach', {
+        group = vim.api.nvim_create_augroup('globalutils_lsp_capabilities', { clear = true }),
+        callback = function(event)
+            for _, clients in pairs(supports_method) do
+                for client, buffers in pairs(clients) do
+                    if client.id == event.data.client_id then buffers[event.buf] = nil end
+                end
+            end
+        end,
+    })
 end
 
 local function toggle_client(name)
@@ -199,4 +213,3 @@ return {
     setup = setup,
     toggle_client = toggle_client,
 }
-

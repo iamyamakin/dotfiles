@@ -14,7 +14,7 @@ return {
         optional = true,
         opts = {
             servers = {
-                graphql = {},
+                graphql = { workspace_required = true },
             },
         },
     },

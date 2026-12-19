@@ -1,0 +1,24 @@
+---
+- name: Check ownership of the Git checkout
+  ansible.builtin.include_tasks: "{{ role_path }}/../xdg/tasks/ownership.yaml"
+  vars:
+    ownership_action: "{{ 'capture-dir' if desired_state == 'present' else 'remove-dir' }}"
+    ownership_target: "{{ git_checkout.dest }}"
+    ownership_verify_contents: true
+
+- name: Deploy a new or unchanged managed checkout
+  when: desired_state == 'present' and 'may_deploy=true' in xdg_ownership_result.stdout
+  block:
+    - name: Check out the requested revision
+      ansible.builtin.git:
+        dest: "{{ git_checkout.dest }}"
+        repo: "{{ git_checkout.repo }}"
+        version: "{{ git_checkout.version | default('HEAD') }}"
+
+    - name: Record the deployed checkout
+      ansible.builtin.include_tasks: "{{ role_path }}/../xdg/tasks/ownership.yaml"
+      vars:
+        ownership_action: record-dir
+        ownership_target: "{{ git_checkout.dest }}"
+        ownership_verify_contents: true
+...

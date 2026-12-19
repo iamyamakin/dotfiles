@@ -1,7 +1,7 @@
 return {
     'folke/todo-comments.nvim',
     event = { 'BufReadPost', 'BufNewFile', 'BufWritePre' },
-    cmd = { 'TodoTrouble', 'TodoFzfLua' },
+    cmd = { 'TodoTrouble' },
     opts = {},
     keys = {
         { ']t', function() require('todo-comments').jump_next() end, desc = 'Next Todo Comment' },
@@ -10,9 +10,13 @@ return {
         {
             '<leader>xT',
             '<cmd>Trouble todo toggle filter = {tag = {TODO,FIX,FIXME}}<cr>',
-            desc = 'Todo/Fix/Fixme (Trouble)'
+            desc = 'Todo/Fix/Fixme (Trouble)',
         },
-        { '<leader>st', '<cmd>TodoFzfLua<cr>', desc = 'Todo' },
-        { '<leader>sT', '<cmd>TodoFzfLua keywords=TODO,FIX,FIXME<cr>', desc = 'Todo/Fix/Fixme' },
+        { '<leader>st', function() Snacks.picker.todo_comments() end, desc = 'Todo' },
+        {
+            '<leader>sT',
+            function() Snacks.picker.todo_comments({ keywords = { 'TODO', 'FIX', 'FIXME' } }) end,
+            desc = 'Todo/Fix/Fixme',
+        },
     },
 }

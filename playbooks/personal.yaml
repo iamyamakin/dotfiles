@@ -3,14 +3,57 @@
   gather_facts: true
   gather_subset:
     - min
-  hosts: personal
+  # Both inventory entries connect locally. Select this controller's OS before facts or
+  # roles run, so a bare invocation cannot provision the other OS alias. Keep localhost
+  # as the personal inventory name for existing --limit localhost callers.
+  hosts: "{{ query('dotfiles_hosts', dotfiles_local_group, limit=ansible_limit | default(none)) }}"
+  vars:
+    dotfiles_local_group: "{{ 'personal' if lookup('ansible.builtin.pipe', 'uname -s') | trim == 'Darwin' else 'linux' }}"
+  # Used only for Ansible privilege escalation.
+  vars_prompt:
+    - name: ansible_become_password
+      prompt: sudo password for this machine
+      private: true
+  # Fail fast on either an unknown desired_state or a host whose group does not match the OS
+  # it is actually running on. Roles read capability variables from the group after this.
+  # tags: always — a --tags run must not be able to skip validation.
+  pre_tasks:
+    - name: Refuse an unknown desired_state
+      ansible.builtin.assert:
+        that: desired_state in ['present', 'absent']
+        fail_msg: "desired_state must be 'present' or 'absent', got '{{ desired_state }}'"
+        quiet: true
+      tags: always
+
+    - name: Refuse a host whose inventory group does not match this OS
+      ansible.builtin.assert:
+        that: ansible_facts['system'] == expected_system
+        fail_msg: >-
+          {{ inventory_hostname }} is in {{ group_names }}, which expects {{ expected_system }},
+          but this machine reports system={{ ansible_facts['system'] }}. Narrow the run with
+          -l personal on macOS or -l linux in the container.
+        quiet: true
+      tags: always
   roles:
     - xdg
     - git
-    - osx
+    # roles/osx calls community.general.osx_defaults. Gated at play level so a host without it
+    # skips every task in the role; the gate is on the role, NOT on its meta dependency, so
+    # roles/xdg still runs.
+    - role: osx
+      when: osx_defaults_available | bool
+    # roles/zsh points the login shell at brew's zsh and, on the way out, back at the system
+    # shell. On uninstall it must therefore run BEFORE roles/brew removes the zsh formula: the
+    # first real macOS uninstall stopped between those two steps and left $SHELL pointing at a
+    # binary that no longer existed, so every new shell (and this repo's own tooling) failed.
+    # Listed twice with exclusive conditions rather than reordered, because on install the
+    # shell must be set only after brew has installed it.
+    - role: zsh
+      when: desired_state == 'absent'
     - brew
     - tmux
-    - zsh
+    - role: zsh
+      when: desired_state == 'present'
     - nvim
     - kitty
     - ripgrep

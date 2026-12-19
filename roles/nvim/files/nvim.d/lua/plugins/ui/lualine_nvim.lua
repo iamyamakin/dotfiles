@@ -1,3 +1,5 @@
+local function noice_has(section) return package.loaded['noice'] and require('noice').api.status[section].has() end
+
 return {
     'nvim-lualine/lualine.nvim',
     event = 'VeryLazy',
@@ -46,16 +48,12 @@ return {
                     Snacks.profiler.status(),
                     {
                         function() return require('noice').api.status.command.get() end,
-                        cond = function()
-                            return package.loaded['noice'] and require('noice').api.status.command.has()
-                        end,
+                        cond = function() return noice_has('command') end,
                         color = function() return { fg = GlobalUtils.color('Statement') } end,
                     },
                     {
                         function() return require('noice').api.status.mode.get() end,
-                        cond = function()
-                            return package.loaded['noice'] and require('noice').api.status.mode.has()
-                        end,
+                        cond = function() return noice_has('mode') end,
                         color = function() return { fg = GlobalUtils.color('Constant') } end,
                     },
                     {
@@ -103,12 +101,10 @@ return {
                     { 'location', padding = { left = 0, right = 1 } },
                 },
                 lualine_z = {
-                    function()
-                        return ' ' .. os.date('%R')
-                    end,
+                    function() return ' ' .. os.date('%R') end,
                 },
             },
-            extensions = { 'fzf', 'lazy', 'neo-tree', 'trouble' },
+            extensions = { 'lazy', 'trouble' },
         }
 
         return opts

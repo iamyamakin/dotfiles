@@ -1,8 +1,6 @@
 local function format(component, text, hl_group)
     text = text:gsub('%%', '%%%%')
-    if not hl_group or hl_group == '' then
-        return text
-    end
+    if not hl_group or hl_group == '' then return text end
     component.hl_cache = component.hl_cache or {}
 
     local lualine_hl_group = component.hl_cache[hl_group]
@@ -38,9 +36,7 @@ local function pretty_path(opts)
     return function(self)
         local path = vim.fn.expand('%:p')
 
-        if path == '' then
-            return ''
-        end
+        if path == '' then return '' end
 
         path = GlobalUtils.norm(path)
 
@@ -78,9 +74,7 @@ local function pretty_path(opts)
 
         local readonly = ''
 
-        if vim.bo.readonly then
-            readonly = format(self, opts.readonly_icon, opts.modified_hl)
-        end
+        if vim.bo.readonly then readonly = format(self, opts.readonly_icon, opts.modified_hl) end
 
         return dir .. parts[#parts] .. readonly
     end
@@ -93,9 +87,7 @@ local function root_dir(opts)
         parent = true,
         other = true,
         icon = '󱉭 ',
-        color = function()
-            return { fg = GlobalUtils.color('Special') }
-        end,
+        color = function() return { fg = GlobalUtils.color('Special') } end,
     }, opts or {})
 
     local function get()
@@ -115,12 +107,8 @@ local function root_dir(opts)
     end
 
     return {
-        function()
-            return (opts.icon and opts.icon .. ' ') .. get()
-        end,
-        cond = function()
-            return type(get()) == 'string'
-        end,
+        function() return (opts.icon and opts.icon .. ' ') .. get() end,
+        cond = function() return type(get()) == 'string' end,
         color = opts.color,
     }
 end

@@ -1,0 +1,18 @@
+# Nothing that could carry a credential or bloat a layer.
+#
+# inventory/group_vars/personal.yaml carries the operator's real name and GitHub noreply
+# address. The container runs `-l linux` and never reads the macOS group vars, so the file has
+# no business being in an image layer at all: without this line the address is readable from
+# any running container.
+inventory/group_vars/personal.yaml
+.git/
+.ssh/
+.map/
+.agents/
+.claude/
+.codegraph/
+.codex/
+openspec/
+.mcp.json
+*.log
+.DS_Store

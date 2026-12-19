@@ -1,14 +1,29 @@
 ---
+# The only git-hook system in this repo. Secrets (gitleaks), YAML (yamllint + ansible-lint),
+# Lua (stylua + luacheck) and Markdown (markdownlint) are checked on the staged files; line
+# endings and trailing whitespace are handled by .editorconfig, not by a hook.
 min_version: 1.11.3
 pre-commit:
   parallel: false
   piped: true
   commands:
     gitleaks:
-      run: gitleaks protect {staged_files} -v
-    lint:
-      glob: '**/*.yaml'
+      run: gitleaks git --pre-commit --staged --redact
+    yaml:
+      glob: '{*.yaml,**/*.yaml}'
       run: |
         poetry run yamllint {staged_files}
         poetry run ansible-lint -s {staged_files}
+    lua:
+      glob: '{*.lua,**/*.lua}'
+      run: |
+        stylua --check {staged_files}
+        luacheck {staged_files}
+    markdown:
+      glob: '{*.md,**/*.md}'
+      run: markdownlint {staged_files}
+commit-msg:
+  commands:
+    commit-message-style:
+      run: python3 scripts/check-commit-msg.py {1}
 ...

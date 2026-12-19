@@ -1,0 +1,75 @@
+---
+# Default the install/uninstall selector so a bare `ansible-playbook playbooks/personal.yaml`
+# resolves instead of failing with an undefined variable on every gated task. Deliberately
+# 'present': an accidental run must never turn into an uninstall. The Makefile's
+# personal-install and uninstall targets override this with -e, which outranks group_vars.
+desired_state: present
+# The eight xdg_* variables are NOT defined here. They live in roles/xdg/defaults/main.yaml,
+# which every consuming role reaches via `- role: xdg` in its meta/main.yaml. They used to be
+# duplicated byte-for-byte in both places; group_vars won on precedence, so the role defaults
+# were dead weight that could silently drift. One definition site only.
+brew_prefix: "{{ ansible_facts['env']['HOMEBREW_PREFIX'] | default('/opt/homebrew') }}"
+
+# Formulas installed on every OS. OS-only additions live in personal.yaml / linux.yaml.
+brew_formulas_common:
+  - ansible
+  - autocannon
+  - chafa
+  - colima
+  - d2
+  - docker
+  - docker-compose
+  - fd
+  - ffmpeg
+  - fzf
+  - gh
+  - ghostscript
+  - git
+  - git-delta
+  - gitleaks
+  - gnupg
+  - go
+  - hashcat
+  - helm
+  - htop
+  - imagemagick
+  - iperf3
+  - jq
+  - kubernetes-cli
+  - lazygit
+  - lefthook
+  - llama.cpp
+  - luacheck
+  - luarocks
+  - markdownlint-cli
+  - mermaid-cli
+  - minikube
+  - n
+  - neovim
+  - nmap
+  - ollama
+  - overmind
+  - pandoc
+  - pipx
+  - plantuml
+  - postgresql@18
+  - prometheus
+  - pure
+  - python@3.13
+  - redis
+  - ripgrep
+  - ruby
+  - rust
+  - sevenzip
+  - stylua
+  - tectonic
+  - tmux
+  - tree
+  - tree-sitter
+  - tree-sitter-cli
+  - vale
+  - wget
+  - zsh
+  - zsh-autosuggestions
+  - zsh-completions
+...

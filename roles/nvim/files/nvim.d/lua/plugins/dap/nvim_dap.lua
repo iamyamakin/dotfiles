@@ -85,7 +85,7 @@ return {
         dependencies = 'mason.nvim',
         cmd = { 'DapInstall', 'DapUninstall' },
         opts = {
-            automatic_installation = true,
+            automatic_installation = { exclude = { 'chrome' } },
             handlers = {},
             ensure_installed = {},
         },

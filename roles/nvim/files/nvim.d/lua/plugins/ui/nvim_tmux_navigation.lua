@@ -6,8 +6,8 @@ return {
     },
     keys = {
         { '<c-h>', '<cmd>NvimTmuxNavigateLeft<cr>', desc = 'Left window' },
-        { '<c-j>', '<cmd>NvimTmuxNavigateDown<cr>', desc = 'Up window' },
-        { '<c-k>', '<cmd>NvimTmuxNavigateUp<cr>', desc = 'Down window' },
+        { '<c-j>', '<cmd>NvimTmuxNavigateDown<cr>', desc = 'Down window' },
+        { '<c-k>', '<cmd>NvimTmuxNavigateUp<cr>', desc = 'Up window' },
         { '<c-l>', '<cmd>NvimTmuxNavigateRight<cr>', desc = 'Right window' },
     },
 }

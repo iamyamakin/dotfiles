@@ -1,6 +1,5 @@
 return {
     'olimorris/codecompanion.nvim',
-    url = 'git@github.com:olimorris/codecompanion.nvim.git',
     cmd = {
         'CodeCompanion',
         'CodeCompanionActions',
@@ -23,15 +22,12 @@ return {
                     show_defaults = false,
                 },
                 qwen = function()
-                    return require('codecompanion.adapters.http').extend(
-                        'openai_compatible',
-                        {
-                            name = 'qwen',
-                            env = {
-                                url = 'http://localhost:8012',
-                            },
-                        }
-                    )
+                    return require('codecompanion.adapters.http').extend('openai_compatible', {
+                        name = 'qwen',
+                        env = {
+                            url = 'http://localhost:8012',
+                        },
+                    })
                 end,
             },
         },

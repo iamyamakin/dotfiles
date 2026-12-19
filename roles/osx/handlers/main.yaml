@@ -1,9 +1,11 @@
 ---
 - name: Restart Finder
   ansible.builtin.command: killall Finder
+  when: '"com.apple.finder/AppleShowAllFiles" in (osx_preferences_result.stdout | from_json)'
   changed_when: true
 
 - name: Restart SystemUIServer
   ansible.builtin.command: killall SystemUIServer
+  when: '"com.apple.screencapture/location" in (osx_preferences_result.stdout | from_json)'
   changed_when: true
 ...

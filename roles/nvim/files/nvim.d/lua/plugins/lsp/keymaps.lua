@@ -1,10 +1,8 @@
 local _keys = nil
 
 local function get()
-    if _keys then
-        return _keys
-    end
-    _keys =  {
+    if _keys then return _keys end
+    _keys = {
         { '<leader>cl', function() Snacks.picker.lsp_config() end, desc = 'Lsp Info' },
         { 'gd', vim.lsp.buf.definition, desc = 'Goto Definition', has = 'definition' },
         { 'gr', vim.lsp.buf.references, desc = 'References', nowait = true },
@@ -18,7 +16,7 @@ local function get()
             function() return vim.lsp.buf.signature_help() end,
             desc = 'Signature Help',
             mode = 'i',
-            has = 'signatureHelp'
+            has = 'signatureHelp',
         },
         { '<leader>ca', vim.lsp.buf.code_action, desc = 'Code Action', mode = { 'n', 'x' }, has = 'codeAction' },
         { '<leader>cc', vim.lsp.codelens.run, desc = 'Run Codelens', mode = { 'n', 'x' }, has = 'codeLens' },
@@ -27,7 +25,7 @@ local function get()
             vim.lsp.codelens.refresh,
             desc = 'Refresh & Display Codelens',
             mode = { 'n' },
-            has = 'codeLens'
+            has = 'codeLens',
         },
         { '<leader>cr', vim.lsp.buf.rename, desc = 'Rename', has = 'rename' },
         {
@@ -35,7 +33,7 @@ local function get()
             function() Snacks.rename.rename_file() end,
             desc = 'Rename File',
             mode = { 'n' },
-            has = { 'workspace/didRenameFiles', 'workspace/willRenameFiles' }
+            has = { 'workspace/didRenameFiles', 'workspace/willRenameFiles' },
         },
         { '<leader>cA', GlobalUtils.lsp.action.source, desc = 'Source Action', has = 'codeAction' },
     }
@@ -46,9 +44,7 @@ end
 local function has(buffer, method)
     if type(method) == 'table' then
         for _, m in ipairs(method) do
-            if has(buffer, m) then
-                return true
-            end
+            if has(buffer, m) then return true end
         end
 
         return false
@@ -58,9 +54,7 @@ local function has(buffer, method)
     local clients = GlobalUtils.lsp.get_clients({ bufnr = buffer })
 
     for _, client in ipairs(clients) do
-        if client:supports_method(method) then
-            return true
-        end
+        if client:supports_method(method) then return true end
     end
 
     return false
@@ -69,9 +63,7 @@ end
 local function resolve(buffer)
     local lazy_nvim_keys = require('lazy.core.handler.keys')
 
-    if not lazy_nvim_keys.resolve then
-        return {}
-    end
+    if not lazy_nvim_keys.resolve then return {} end
 
     local spec = vim.tbl_extend('force', {}, get())
     local opts = GlobalUtils.opts('nvim-lspconfig')

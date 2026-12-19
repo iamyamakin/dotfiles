@@ -1,0 +1,7 @@
+# markdownlint-cli has no gitignore integration, so the paths ignored in .gitignore must be
+# repeated here or `make lint` lints machine-generated tooling docs.
+# Scope is deliberately identical to the .gitignore tooling block — nothing else belongs here,
+# and no markdownlint RULE may be disabled to reach a green run (see .markdownlintrc).
+.map/
+.claude/
+openspec/

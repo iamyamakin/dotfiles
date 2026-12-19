@@ -1,21 +1,104 @@
 ---
-- name: Ensure nvim config directory is exist
-  ansible.builtin.file:
-    path: "{{ xdg_config_home }}/nvim"
-    mode: '0700'
-    state: directory
+# lazy.nvim updates its seeded lockfile. Neovim writes spell/ on `zg`.
+# Both paths stay outside regular configuration updates.
+- name: Deploy nvim config
+  ansible.builtin.include_tasks: "{{ role_path }}/../xdg/tasks/sync_tree.yaml"
+  vars:
+    sync_src: "{{ role_path }}/files/nvim.d/"
+    sync_dest: "{{ xdg_config_home }}/nvim/"
+    sync_owned: true
+    sync_excludes:
+      - lazy-lock.json
+      - spell/
   when: desired_state == 'present'
 
-- name: Remove nvim config directory
-  ansible.builtin.file:
-    path: "{{ xdg_config_home }}/nvim"
-    state: absent
+- name: Keep the planned nvim root creation for the lockfile preview
+  ansible.builtin.set_fact:
+    nvim_root_will_be_created: "{{ 'root_will_be_created=true' in xdg_ownership_result.stdout_lines }}"
+  when: desired_state == 'present' and ansible_check_mode
+
+- name: Seed the nvim plugin lockfile once in its recorded directory
+  ansible.builtin.include_tasks: "{{ role_path }}/../xdg/tasks/ownership.yaml"
+  vars:
+    ownership_action: seed-file
+    ownership_source: "{{ role_path }}/files/nvim.d/lazy-lock.json"
+    ownership_target: "{{ xdg_config_home }}/nvim/lazy-lock.json"
+    ownership_parent_will_be_created: "{{ ansible_check_mode and nvim_root_will_be_created | default(false) }}"
+  when: desired_state == 'present'
+
+- name: Keep the tree ownership result for plugin installation
+  ansible.builtin.set_fact:
+    nvim_config_available: "{{ 'tree_available=true' in xdg_ownership_result.stdout_lines }}"
+  when: desired_state == 'present'
+
+- name: Restore the original nvim lockfile
+  ansible.builtin.include_tasks: "{{ role_path }}/../xdg/tasks/ownership.yaml"
+  vars:
+    ownership_action: restore-file
+    ownership_target: "{{ xdg_config_home }}/nvim/lazy-lock.json"
   when: desired_state == 'absent'
 
-- name: Setup nvim.d configs
-  ansible.builtin.copy:
-    src: "nvim.d/"
-    dest: "{{ xdg_config_home }}/nvim/"
-    mode: '0600'
-  when: desired_state == 'present'
+# Unsync may retire the tree manifest while local additions still occupy the root.
+- name: Retain the verified nvim root identity for empty-directory cleanup
+  ansible.builtin.include_tasks: "{{ role_path }}/../xdg/tasks/ownership.yaml"
+  vars:
+    ownership_action: record-tree-root
+    ownership_target: "{{ xdg_config_home }}/nvim"
+  when: desired_state == 'absent'
+
+- name: Remove only deployment-owned nvim config files
+  ansible.builtin.include_tasks: "{{ role_path }}/../xdg/tasks/ownership.yaml"
+  vars:
+    ownership_action: unsync
+    ownership_target: "{{ xdg_config_home }}/nvim"
+  when: desired_state == 'absent'
+
+# Capture before Lazy can create runtime directories. Existing data/cache belongs
+# to the operator and is retained in its entirety, including tree-sitter's cache.
+- name: Track nvim runtime directory provenance
+  ansible.builtin.include_tasks: "{{ role_path }}/../xdg/tasks/ownership.yaml"
+  vars:
+    ownership_action: "{{ 'capture-dir' if desired_state == 'present' else 'remove-dir' }}"
+    ownership_target: "{{ item }}"
+  loop:
+    - "{{ xdg_data_home }}/nvim"
+    - "{{ xdg_state_home }}/nvim"
+    - "{{ xdg_cache_home }}/nvim"
+    - "{{ xdg_cache_home }}/tree-sitter"
+  when: desired_state == 'absent' or nvim_config_available
+
+# Installs plugins at the pinned revisions instead of leaving it to the first interactive
+# launch. Runs after the tree is deployed: it sources this very config. Absolute path: on a
+# fresh machine the shell that runs make has not loaded brew's shellenv yet, so a bare `nvim`
+# is not on PATH and the play would die here with rc=127.
+# Plugin build steps shell out to npm, and npm writes its cache, its _logs and its
+# update-notifier stamp under npm_config_cache, which defaults to ~/.npm. Pointing it into
+# the nvim cache directory keeps everything this run creates inside a path the absent branch
+# below already removes. The container parity run found the ~/.npm leak.
+- name: Install nvim plugins from lockfile
+  ansible.builtin.command:
+    cmd: "{{ brew_prefix }}/bin/nvim --headless '+Lazy! restore' +qa"
+  environment:
+    npm_config_cache: "{{ xdg_cache_home }}/nvim/npm"
+  changed_when: false
+  when: desired_state == 'present' and nvim_config_available
+
+- name: Record newly created nvim runtime directories
+  ansible.builtin.include_tasks: "{{ role_path }}/../xdg/tasks/ownership.yaml"
+  vars:
+    ownership_action: record-dir
+    ownership_target: "{{ item }}"
+  loop:
+    - "{{ xdg_data_home }}/nvim"
+    - "{{ xdg_state_home }}/nvim"
+    - "{{ xdg_cache_home }}/nvim"
+    - "{{ xdg_cache_home }}/tree-sitter"
+  when: desired_state == 'present' and nvim_config_available
+
+- name: Remove newly created empty nvim config directory
+  ansible.builtin.include_tasks: "{{ role_path }}/../xdg/tasks/ownership.yaml"
+  vars:
+    ownership_action: remove-empty-dir
+    ownership_target: "{{ xdg_config_home }}/nvim"
+  when: desired_state == 'absent'
 ...

@@ -1,35 +1,83 @@
 ---
-- name: Fail if the OS is not supported
-  ansible.builtin.fail:
-    msg: "This system isn't supported, please add support."
-  when: ansible_facts['os_family'] not in ['Darwin', 'Linux']
-
 - name: Ensure homebrew is installed
   community.general.homebrew:
     state: present
-    update_homebrew: true
+    update_homebrew: "{{ brew_update | bool }}"
   when: desired_state == 'present'
 
-- name: Ensure brew taps is {{ desired_state }}
+- name: Ensure brew taps is present
   community.general.homebrew_tap:
     name: "{{ brew_packages.taps }}"
-    state: "{{ desired_state }}"
-  when: (desired_state == 'present' or desired_state == 'absent') and brew_packages.taps | length > 0
+    state: present
+  when:
+    - desired_state == 'present'
+    - brew_packages.taps | length > 0
 
-- name: Ensure brew formulas is {{ desired_state }}
+- name: Ensure brew formulas is present
   community.general.homebrew:
     name: "{{ brew_packages.formulas | reject('match', 'python') | list }}"
-    state: "{{ desired_state }}"
-  when: (desired_state == 'present' or desired_state == 'absent') and brew_packages.formulas | length > 0
+    state: present
+  when:
+    - desired_state == 'present'
+    - brew_packages.formulas | length > 0
 
-- name: Ensure brew casks is {{ desired_state }}
+# Removal cannot go through the module: it has no uninstall_options, and a plain
+# `brew uninstall` refuses to remove a formula another installed formula still depends on.
+# The inventory lists what the operator asked for, not the dependency closure — on the full
+# Linux set `pure` pulls in zsh-async, which pins zsh, and the uninstall died there. So:
+# uninstall what is actually installed with --ignore-dependencies, then let autoremove drop
+# the transitive dependencies nothing needs any more. Both steps are no-ops on a second run.
+- name: List installed formulas
+  ansible.builtin.command:
+    cmd: brew list --formula -1
+  register: brew_installed_formulas
+  changed_when: false
+  when: desired_state == 'absent'
+
+- name: Remove brew formulas
+  ansible.builtin.command:
+    argv: "{{ ['brew', 'uninstall', '--ignore-dependencies'] + brew_formulas_to_remove }}"
+  vars:
+    brew_formulas_to_remove: >-
+      {{ brew_packages.formulas
+         | reject('match', 'python')
+         | map('regex_replace', '^.*/', '')
+         | select('in', brew_installed_formulas.stdout_lines | default([]))
+         | list }}
+  # The list is pre-filtered to formulas that are installed, so running at all means removing.
+  changed_when: true
+  when:
+    - desired_state == 'absent'
+    - brew_formulas_to_remove | length > 0
+
+- name: Remove orphaned brew dependencies
+  ansible.builtin.command:
+    cmd: brew autoremove
+  register: brew_autoremove
+  changed_when: "'Uninstalling' in brew_autoremove.stdout"
+  when: desired_state == 'absent'
+
+# Make runs cask operations in the foreground so sudo can prompt on the terminal.
+# Direct playbook runs can manage casks when the account already has authorization.
+- name: Ensure brew casks are {{ desired_state }}
   community.general.homebrew_cask:
     name: "{{ brew_packages.casks }}"
     state: "{{ desired_state }}"
-  when: (desired_state == 'present' or desired_state == 'absent') and brew_packages.casks | length > 0
+    install_options: "{{ ['adopt'] if desired_state == 'present' else omit }}"
+  when:
+    - brew_has_casks | bool
+    - not (brew_casks_from_terminal | default(false) | bool)
+    - brew_packages.casks | length > 0
 
-- name: Uninstall homebrew
-  community.general.homebrew:
+# Taps go last on the way out: brew refuses to untap while a formula from the tap is still
+# installed, and the first real macOS uninstall died exactly there (mobile-dev-inc/tap still
+# held maestro). The container never sees this because the Linux group has no taps.
+- name: Ensure brew taps is absent
+  community.general.homebrew_tap:
+    name: "{{ brew_packages.taps }}"
     state: absent
-  when: desired_state == 'absent'
+  when:
+    - desired_state == 'absent'
+    - brew_packages.taps | length > 0
+
 ...

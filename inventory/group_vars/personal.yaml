@@ -1,73 +1,47 @@
 ---
+# What this group's OS provides. Roles read these; the only place that compares
+# ansible_facts['system'] to anything is the playbook's assertion against expected_system.
+expected_system: Darwin
+brew_has_casks: true
+osx_defaults_available: true
+zsh_restore_shell: /bin/zsh
+
+# macOS-only formulas: iOS tooling and the maestro tap.
+brew_formulas_macos:
+  - cocoapods
+  - mobile-dev-inc/tap/maestro
+
 brew_packages:
   casks:
     - amethyst
+    - android-studio
     - firefox
     - font-hack-nerd-font
     - google-chrome
-    - kitty
     - keka
+    - kitty
+    - ngrok
     - slack
     - telegram
     - vlc
     - zoom
-  formulas:
-    - ansible
-    - autocannon
-    - chafa
-    - colima
-    - deno
-    - docker
-    - docker-compose
-    - fd
-    - fzf
-    - ghostscript
-    - git
-    - git-delta
-    - gitleaks
-    - gnupg
-    - go
-    - htop
-    - imagemagick
-    - iperf3
-    - kubernetes-cli
-    - lazygit
-    - lefthook
-    - llama.cpp
-    - luarocks
-    - mermaid-cli
-    - minikube
-    - n
-    - neovim
-    - ngrok
-    - nmap
-    - postgresql
-    - prometheus
-    - pure
-    - python@3.13
-    - ripgrep
-    - ruby
-    - rust
-    - tectonic
-    - tmux
-    - tree
-    - tree-sitter
-    - tree-sitter-cli
-    - vale
-    - wget
-    - zsh
-    - zsh-autosuggestions
-    - zsh-completions
-  taps: []
+  formulas: "{{ brew_formulas_common + brew_formulas_macos }}"
+  taps:
+    - mobile-dev-inc/tap
 git_config:
   user:
     name: 'Alexander Yamakin'
     email: '1650048+iamyamakin@users.noreply.github.com'
+    # SSH key used to sign commits (gpg.format = ssh). Public half; the private key stays in ~/.ssh.
+    signingkey: ~/.ssh/github_ed25519.pub
 zsh_exports:
+  - name: ANDROID_HOME
+    value: '$HOME/Library/Android/sdk'
+  # Android Studio uses the XDG config root; the emulator CLI otherwise uses ~/.android/avd.
+  - name: ANDROID_AVD_HOME
+    value: '$XDG_CONFIG_HOME/.android/avd'
   - name: HOMEBREW_NO_ANALYTICS
-    value: 1
+    value: '1'
   - name: N_PREFIX
     value: '$XDG_DATA_HOME/n'
-  - name: RIPGREP_CONFIG_PATH
-    value: '$XDG_CONFIG_HOME/ripgrep/ripgreprc'
 ...

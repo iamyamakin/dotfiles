@@ -1,25 +1,28 @@
 ---
-- name: Ensure xdg directories is exist
+- name: Validate all user XDG roots before deploying or removing files
+  ansible.builtin.script:
+    cmd: >-
+      {{ (role_path ~ '/../../scripts/validate-xdg-roots.py') | quote }}
+      {{ ansible_facts['env']['HOME'] | quote }}
+      {{ xdg_bin_home | quote }} {{ xdg_cache_home | quote }} {{ xdg_config_home | quote }}
+      {{ xdg_data_home | quote }} {{ xdg_lib_home | quote }} {{ xdg_state_home | quote }}
+    executable: "{{ ansible_facts['python']['executable'] }}"
+  changed_when: false
+  check_mode: false
+  tags: always
+
+# These per-user roots are shared with other applications and survive uninstall.
+- name: Create user XDG directories
   ansible.builtin.file:
     path: "{{ item.path }}"
     mode: "{{ item.mode | default('0700') }}"
     state: directory
-  loop: >
-    {{
-      (
-        [
-          { "path": xdg_bin_home, "mode": "0755" },
-          { "path": xdg_cache_home },
-          { "path": xdg_config_home },
-          { "path": xdg_data_home },
-          { "path": xdg_lib_home },
-          { "path": xdg_state_home }
-        ]
-        +
-        (xdg_config_dirs | split(':') | map('trim') | map('regex_replace', '^(.*)$', '{ "path": "\1", "mode": "0755" }') | map('from_json'))
-        +
-        (xdg_data_dirs | split(':') | map('trim') | map('regex_replace', '^(.*)$', '{ "path": "\1", "mode": "0755" }') | map('from_json'))
-      )
-    }}
-  when: desired_state == 'present' and item.path is defined and item.path | length > 0
+  loop:
+    - { path: "{{ xdg_bin_home }}", mode: "0755" }
+    - { path: "{{ xdg_cache_home }}" }
+    - { path: "{{ xdg_config_home }}" }
+    - { path: "{{ xdg_data_home }}" }
+    - { path: "{{ xdg_lib_home }}" }
+    - { path: "{{ xdg_state_home }}" }
+  when: desired_state == 'present'
 ...

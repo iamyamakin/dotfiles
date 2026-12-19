@@ -1,0 +1,16 @@
+---
+# Collections the playbook actually calls. Nothing installed them before this file existed:
+# the play worked only because the poetry-managed `ansible` package happens to bundle them,
+# which is not a pin and not reproducible on a machine that installs ansible-core alone.
+#
+# Modules in use (grep over roles/ and playbooks/):
+#   community.general.homebrew, .homebrew_cask, .homebrew_tap, .osx_defaults
+#   ansible.posix.synchronize
+#
+# Install with `make collections-install`; `make install` depends on it.
+collections:
+  - name: community.general
+    version: '12.1.0'
+  - name: ansible.posix
+    version: '2.1.0'
+...

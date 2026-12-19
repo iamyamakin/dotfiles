@@ -1,4 +1,12 @@
 ---
+# `brew update` on every run is a git fetch from github.com. A freshly installed Homebrew
+# already carries a current index, so the container run turns this off and saves the round
+# trip (which, through colima's network, also needed git pinned to HTTP/1.1 to be reliable).
+# Real machines keep it on.
+brew_update: true
+
+# Whether this host's Homebrew can install casks. Only macOS; the inventory group sets it.
+brew_has_casks: false
 brew_packages:
   casks: []
   formulas: []

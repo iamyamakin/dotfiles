@@ -1,4 +1,12 @@
-local supported = {}
+local supported = {
+    'css',
+    'graphql',
+    'javascript',
+    'javascriptreact',
+    'json',
+    'typescript',
+    'typescriptreact',
+}
 
 return {
     {
@@ -15,11 +23,7 @@ return {
         optional = true,
         opts = {
             servers = {
-                biome = {
-                    root_dir = function(fname)
-                        return require('lspconfig.util').root_pattern('biome.json', 'biome.jsonc')(fname)
-                    end,
-                },
+                biome = {},
             },
         },
     },

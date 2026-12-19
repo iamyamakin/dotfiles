@@ -1,5 +1,10 @@
 ---
+# No dependency on roles/brew: a meta dependency always runs first, and on uninstall this role
+# must run BEFORE brew removes the zsh formula (it hands the login shell back to the system
+# shell). Ordering relative to brew is done in playbooks/personal.yaml, where the role is
+# listed twice with exclusive conditions; allow_duplicates lets both listings run.
+# brew_prefix, which zsh_bin is built from, comes from inventory group_vars, not from brew.
+allow_duplicates: true
 dependencies:
   - role: xdg
-  - role: brew
 ...

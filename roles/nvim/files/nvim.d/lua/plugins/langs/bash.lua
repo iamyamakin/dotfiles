@@ -24,6 +24,7 @@ return {
         opts = {
             formatters_by_ft = {
                 bash = { 'shfmt' },
+                sh = { 'shfmt' },
             },
         },
     },
@@ -33,6 +34,7 @@ return {
         opts = {
             linters_by_ft = {
                 bash = { 'bash' },
+                sh = { 'shellcheck' },
             },
         },
     },

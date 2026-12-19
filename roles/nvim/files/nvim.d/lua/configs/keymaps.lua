@@ -9,10 +9,12 @@ vim.keymap.set({ 'n', 'x' }, '<down>', "v:count == 0 ? 'gj' : 'j'", { desc = 'do
 vim.keymap.set({ 'n', 'x' }, 'k', "v:count == 0 ? 'gk' : 'k'", { desc = 'up', expr = true, silent = true })
 vim.keymap.set({ 'n', 'x' }, '<up>', "v:count == 0 ? 'gk' : 'k'", { desc = 'Up', expr = true, silent = true })
 
-vim.keymap.set('n', '<c-h>', '<c-w>h', { desc = 'Go to Left Window', remap = true })
-vim.keymap.set('n', '<c-j>', '<c-w>j', { desc = 'Go to Lower Window', remap = true })
-vim.keymap.set('n', '<c-k>', '<c-w>k', { desc = 'Go to Upper Window', remap = true })
-vim.keymap.set('n', '<c-l>', '<c-w>l', { desc = 'Go to Right Window', remap = true })
+if not vim.env.TMUX then
+    vim.keymap.set('n', '<c-h>', '<c-w>h', { desc = 'Go to Left Window', remap = true })
+    vim.keymap.set('n', '<c-j>', '<c-w>j', { desc = 'Go to Lower Window', remap = true })
+    vim.keymap.set('n', '<c-k>', '<c-w>k', { desc = 'Go to Upper Window', remap = true })
+    vim.keymap.set('n', '<c-l>', '<c-w>l', { desc = 'Go to Right Window', remap = true })
+end
 
 vim.keymap.set('n', '<a-up>', '<cmd>resize +2<cr>', { desc = 'Increase Window Height' })
 vim.keymap.set('n', '<a-down>', '<cmd>resize -2<cr>', { desc = 'Decrease Window Height' })
@@ -66,14 +68,28 @@ Snacks.toggle.scroll():map('<leader>uS')
 Snacks.toggle.profiler():map('<leader>dpp')
 Snacks.toggle.profiler_highlights():map('<leader>dph')
 Snacks.toggle.inlay_hints():map('<leader>uh')
+GlobalUtils.format.snacks_toggle():map('<leader>uf')
+GlobalUtils.format.snacks_toggle(true):map('<leader>uF')
 
-vim.keymap.set(
-    'n',
-    '<c-\\>',
-    function() Snacks.terminal(nil, { cwd = GlobalUtils.root.get() }) end,
-    { desc = 'Terminal (Root Dir)' }
-)
-vim.keymap.set('t', '<c-\\>', '<cmd>close<cr>', { desc = 'Hide Terminal' })
+vim.keymap.set('n', '<c-\\>', function()
+    vim.g._term_restoring = true
+    local terminal = Snacks.terminal(nil, { cwd = GlobalUtils.root.get() })
+    vim.schedule(function()
+        local win = terminal and terminal.win
+        if vim.g._term_height and win and vim.api.nvim_win_is_valid(win) then
+            local target = math.floor(vim.g._term_height * vim.o.lines)
+            local saved = vim.wo[win].winfixheight
+            vim.wo[win].winfixheight = false
+            vim.api.nvim_win_resize(win, -1, target)
+            vim.wo[win].winfixheight = saved
+        end
+        vim.g._term_restoring = false
+    end)
+end, { desc = 'Terminal (Root Dir)' })
+vim.keymap.set('t', '<c-\\>', function()
+    vim.g._term_height = vim.api.nvim_win_get_height(0) / vim.o.lines
+    vim.cmd('close')
+end, { desc = 'Hide Terminal' })
 
 vim.keymap.set('n', '<leader><tab>l', '<cmd>tablast<cr>', { desc = 'Last Tab' })
 vim.keymap.set('n', '<leader><tab>o', '<cmd>tabonly<cr>', { desc = 'Close Other Tabs' })

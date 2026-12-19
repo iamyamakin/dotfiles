@@ -3,5 +3,6 @@ git_config:
   user:
     email: ''
     name: ''
+    signingkey: ''
 git_repos: []
 ...

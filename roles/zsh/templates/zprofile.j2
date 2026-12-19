@@ -1,4 +1,11 @@
 eval "$({{ brew_prefix }}/bin/brew shellenv)"
 export PATH="$HOMEBREW_PREFIX/opt/ruby/bin:$PATH"
 export PATH="$XDG_BIN_HOME:$PATH"
-export PATH="$N_PREFIX/bin:$PATH"
+[[ -n ${N_PREFIX:-} ]] && path=("$N_PREFIX/bin" $path)
+
+# Android SDK tools. ANDROID_HOME is exported from .zshenv (macOS only, via
+# inventory/group_vars/personal.yaml), so on Linux, or before the SDK is
+# installed, it is unset or these dirs do not exist yet. The (N) glob
+# qualifier makes each entry expand to nothing rather than erroring in that
+# case, which is exactly what the Linux parity-container render needs.
+path=($ANDROID_HOME/platform-tools(N) $ANDROID_HOME/emulator(N) $ANDROID_HOME/cmdline-tools/latest/bin(N) $path)

@@ -3,11 +3,11 @@ local picker = nil
 local function register(new_picker)
     if picker and picker.name ~= new_picker.name then
         GlobalUtils.warn(
-            '`GlobalUtils.pick`: picker already set to `' ..
-            picker.name ..
-            '`,\nignoring new picker `' ..
-            new_picker.name ..
-            '`'
+            '`GlobalUtils.pick`: picker already set to `'
+                .. picker.name
+                .. '`,\nignoring new picker `'
+                .. new_picker.name
+                .. '`'
         )
 
         return false
@@ -18,9 +18,7 @@ local function register(new_picker)
 end
 
 local function open(command, opts)
-    if not picker then
-        return GlobalUtils.error('GlobalUtils.pick: picker not set')
-    end
+    if not picker then return GlobalUtils.error('GlobalUtils.pick: picker not set') end
     command = command ~= 'auto' and command or 'files'
     opts = opts or {}
     opts = vim.deepcopy(opts)
@@ -28,24 +26,18 @@ local function open(command, opts)
         GlobalUtils.warn('GlobalUtils.pick: opts.cwd should be a string or nil')
         opts.cwd = nil
     end
-    if not opts.cwd and opts.root ~= false then
-        opts.cwd = GlobalUtils.root.get({ buf = opts.buf })
-    end
+    if not opts.cwd and opts.root ~= false then opts.cwd = GlobalUtils.root.get({ buf = opts.buf }) end
     command = picker.commands[command] or command
     picker.open(command, opts)
 end
 
 local function wrap(command, opts)
-  opts = opts or {}
+    opts = opts or {}
 
-  return function()
-    GlobalUtils.pick.open(command, vim.deepcopy(opts))
-  end
+    return function() GlobalUtils.pick.open(command, vim.deepcopy(opts)) end
 end
 
-local function config_files()
-  return wrap('files', { cwd = vim.fn.stdpath('config') })
-end
+local function config_files() return wrap('files', { cwd = vim.fn.stdpath('config') }) end
 
 return setmetatable({
     config_files = config_files,
@@ -53,7 +45,5 @@ return setmetatable({
     register = register,
     wrap = wrap,
 }, {
-    __call = function(m, ...)
-        return m.wrap(...)
-    end,
+    __call = function(m, ...) return m.wrap(...) end,
 })

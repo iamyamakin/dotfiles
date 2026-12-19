@@ -1,28 +1,46 @@
 ---
-- name: Ensure git directory is exist
-  ansible.builtin.file:
-    path: "{{ xdg_config_home }}/git"
-    mode: '0700'
-    state: directory
+- name: Deploy the Git configuration
   when: desired_state == 'present'
+  block:
+    - name: Create a private directory for rendered Git settings
+      ansible.builtin.tempfile:
+        state: directory
+      register: git_render_dir
+      check_mode: false
+      changed_when: false
 
-- name: Setup git config and ignore
-  ansible.builtin.template:
-    src: "{{ item.src }}"
-    dest: "{{ item.dest }}"
-    mode: '0600'
-  loop:
-    - { src: config.j2, dest: "{{ xdg_config_home }}/git/config" }
-    - { src: ignore.j2, dest: "{{ xdg_config_home }}/git/ignore" }
-  when: desired_state == 'present'
+    - name: Render Git configuration files
+      ansible.builtin.template:
+        src: "{{ item }}.j2"
+        dest: "{{ git_render_dir.path }}/{{ item }}"
+        mode: '0600'
+      loop: [config, ignore]
+      check_mode: false
+      changed_when: false
 
-- name: Checkout git repositories
+    - name: Synchronize deployment-owned Git settings
+      ansible.builtin.include_tasks: "{{ role_path }}/../xdg/tasks/ownership.yaml"
+      vars:
+        ownership_action: sync
+        ownership_source: "{{ git_render_dir.path }}"
+        ownership_target: "{{ xdg_config_home }}/git"
+  always:
+    - name: Discard the temporary copies of Git settings
+      ansible.builtin.file:
+        path: "{{ git_render_dir.path }}"
+        state: absent
+      when: git_render_dir.path is defined
+      check_mode: false
+      changed_when: false
+
+- name: Restore the original Git settings
+  ansible.builtin.include_tasks: "{{ role_path }}/../xdg/tasks/ownership.yaml"
+  vars:
+    ownership_action: unsync
+    ownership_target: "{{ xdg_config_home }}/git"
+  when: desired_state == 'absent'
+
+- name: Manage configured Git checkouts
   ansible.builtin.include_tasks: checkout.yaml
   when: git_repos | length > 0
-
-- name: Remove git directory
-  ansible.builtin.file:
-    path: "{{ xdg_config_home }}/git"
-    state: absent
-  when: desired_state == 'absent'
 ...
