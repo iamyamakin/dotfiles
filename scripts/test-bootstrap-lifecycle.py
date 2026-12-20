@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -66,13 +67,29 @@ class BootstrapTests(unittest.TestCase):
             f"POETRY={self.poetry}",
         ], ok=ok, stdin=stdin)
 
+    def stub_installer_checksum(self, action="uninstall"):
+        # Orchestration tests stub the hash tool as they stub curl; the checksum gate
+        # itself is covered by test_installer_verifies_checksum_before_execution.
+        script = (self.repo / "scripts/homebrew-installer.sh").read_text()
+        expected = re.search(rf"{action.upper()}_SHA256=([0-9a-f]{{64}})", script).group(1)
+        self.fake("sha256sum", f'echo "{expected}  $1"')
+
     def test_download_or_upstream_failure_propagates(self):
+        marker = self.root / "executed"
         for action in ("install", "uninstall"):
             command = ["bash", "scripts/homebrew-installer.sh", action]
             self.fake("curl", "exit 22")
             self.assertEqual(self.run_program(command, ok=False).returncode, 22)
-            self.fake("curl", 'printf "%s\\n" "exit 19" > "$3"')
-            self.assertEqual(self.run_program(command, ok=False).returncode, 19)
+            # Contract revision: integrity is verified before execution, so foreign
+            # content is rejected by the checksum gate instead of running (old exit 19).
+            self.fake("curl", f'printf "%s\\n" "touch {marker}; exit 19" > "$3"')
+            result = self.run_program(command, ok=False)
+            self.assertNotEqual(result.returncode, 19)
+            self.assertIn("checksum", result.stderr)
+            self.assertFalse(marker.exists())
+            self.fake("curl", ': > "$3"')
+            self.run_program(command, ok=False)
+            self.assertFalse(marker.exists())
 
         self.fake("curl", "exit 22")
         self.make("brew-install", "-o", "xdg-dirs", ok=False)
@@ -84,6 +101,24 @@ class BootstrapTests(unittest.TestCase):
             result = self.make("uninstall", ok=False)
             self.assertNotIn("Done", result.stdout)
             self.assertNotIn("poetry ", self.log.read_text())
+
+    def test_installer_verifies_checksum_before_execution(self):
+        script = (self.repo / "scripts/homebrew-installer.sh").read_text()
+        hashes = dict(re.findall(r"(INSTALL|UNINSTALL)_SHA256=([0-9a-f]{64})", script))
+        marker = self.root / "executed"
+        for action in ("install", "uninstall"):
+            other = "UNINSTALL" if action == "install" else "INSTALL"
+            self.fake("curl", f'printf "%s\\n" "touch {marker}" > "$3"')
+            # The other action's checksum must not authorize this script.
+            self.fake("sha256sum", f'echo "{hashes[other]}  $1"')
+            result = self.run_program(["bash", "scripts/homebrew-installer.sh", action], ok=False)
+            self.assertIn("checksum", result.stderr)
+            self.assertFalse(marker.exists())
+            # A matching checksum passes the gate and the downloaded script executes.
+            self.fake("sha256sum", f'echo "{hashes[action.upper()]}  $1"')
+            self.run_program(["bash", "scripts/homebrew-installer.sh", action])
+            self.assertTrue(marker.exists())
+            marker.unlink()
 
     def test_poetry_requires_successful_pipx_and_executable(self):
         self.poetry.unlink()
@@ -114,6 +149,63 @@ class BootstrapTests(unittest.TestCase):
                 for p in line.split()[1:]]
         self.assertIn(str(custom), args)
         self.assertNotIn(str(self.home / ".config"), args)
+
+    def validate_roots(self, *roots, ok=True):
+        return self.run_program(
+            [sys.executable, "scripts/validate-xdg-roots.py", str(self.home), *map(str, roots)], ok=ok)
+
+    def test_xdg_validator_rejects_system_roots_and_root_execution(self):
+        for root in ("/etc", "/tmp", "/etc/new-root", "/tmp/new-root", self.home, self.root):
+            with self.subTest(root=root):
+                self.assertTrue(self.validate_roots(root, ok=False).stderr.strip())
+        # Exercise the euid-0 refusal without elevating privileges.
+        program = (
+            "import os, runpy, sys\n"
+            "os.geteuid = lambda: 0\n"
+            f"sys.argv = ['validate-xdg-roots.py', {str(self.home)!r}, {str(self.home / '.config')!r}]\n"
+            "runpy.run_path('scripts/validate-xdg-roots.py', run_name='__main__')\n"
+        )
+        result = self.run_program([sys.executable, "-c", program], ok=False)
+        self.assertIn("root", result.stderr)
+
+    def test_xdg_validator_accepts_user_roots_and_rejects_overlap(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        self.validate_roots(self.home / ".config", outside, self.root / "missing" / "config")
+        for roots in (
+            (self.home / ".config", self.home / ".config"),
+            (self.home / ".config", self.home / ".config" / "sub"),
+            (outside, outside / "child"),
+        ):
+            with self.subTest(roots=roots):
+                self.validate_roots(*roots, ok=False)
+        self.validate_roots("relative/path", ok=False)
+
+    def test_xdg_validator_validates_symlink_targets(self):
+        elsewhere = self.root / "elsewhere"
+        elsewhere.mkdir()
+        link = self.root / "link"
+        for target, ok in (("/etc", False), (self.home, False), (elsewhere, True)):
+            link.symlink_to(target)
+            with self.subTest(target=target):
+                self.validate_roots(link, ok=ok)
+            link.unlink()
+        link.symlink_to(self.root / "missing-directory")
+        self.validate_roots(link, ok=False)
+
+    def test_xdg_bootstrap_preserves_existing_root_modes(self):
+        (self.bin / "mkdir").unlink()  # Create real directories for this fixture.
+        config = self.home / ".config"
+        config.mkdir()
+        config.chmod(0o750)
+        self.make("xdg-dirs", "-o", "xcode-install")
+        self.assertEqual(config.stat().st_mode & 0o777, 0o750)
+        self.assertEqual((self.home / ".cache").stat().st_mode & 0o777, 0o700)
+        bin_root = self.home / ".local/bin"
+        self.assertEqual(bin_root.stat().st_mode & 0o777, 0o755)
+        self.make("xdg-dirs", "-o", "xcode-install")
+        self.assertEqual(config.stat().st_mode & 0o777, 0o750)
+        self.assertEqual(bin_root.stat().st_mode & 0o777, 0o755)
 
     def test_fish_install_stops_before_system_preparation(self):
         self.env["SHELL"] = "/usr/local/bin/fish"
@@ -146,6 +238,7 @@ class BootstrapTests(unittest.TestCase):
     def test_uninstall_keeps_intel_prefix_and_restores_original_shell_profile(self):
         executable(self.brew, "#!/bin/sh\nexit 0\n")
         self.fake("curl", 'printf \'echo "upstream $*" >> "$TEST_LOG"\\n\' > "$3"')
+        self.stub_installer_checksum()
         foreign = self.prefix / "share/operator.txt"
         foreign.parent.mkdir()
         foreign.write_text("unrelated Intel prefix content")
@@ -189,6 +282,7 @@ echo "brew $* stdin=$word" >> "$TEST_LOG"
 ''')
         self.make("personal-install", "-o", "xcode-install", "-o", "collections-install", stdin="from-terminal\n")
         self.fake("curl", 'printf "exit 0\\n" > "$3"')
+        self.stub_installer_checksum()
         self.make("uninstall", stdin="from-terminal\n")
         calls = self.log.read_text()
         self.assertIn("brew install --cask --adopt operator/tap/missing stdin=from-terminal\n", calls)

@@ -46,12 +46,17 @@ endif
 .DEFAULT_GOAL := help
 
 .PHONY: xdg-dirs
-# Internal bootstrap step: create XDG directories.
+# Internal bootstrap step: create XDG directories. Existing roots keep their modes;
+# missing roots are created private (0700) under umask 077, bin becomes 0755 only
+# when this run created it. Intermediate directories (~/.local) inherit umask 077.
 xdg-dirs: xcode-install
 	@set -- "$${XDG_BIN_HOME:-$$HOME/.local/bin}" "$${XDG_CACHE_HOME:-$$HOME/.cache}" \
 		"$${XDG_CONFIG_HOME:-$$HOME/.config}" "$${XDG_DATA_HOME:-$$HOME/.local/share}" \
 		"$${XDG_LIB_HOME:-$$HOME/.local/lib}" "$${XDG_STATE_HOME:-$$HOME/.local/state}"; \
-		python3 scripts/validate-xdg-roots.py "$$HOME" "$$@" && mkdir -p "$$@"
+		python3 scripts/validate-xdg-roots.py "$$HOME" "$$@" || exit $$?; \
+		fresh_bin=; [ -d "$$1" ] || fresh_bin=1; \
+		(umask 077; mkdir -p "$$@") || exit $$?; \
+		[ -z "$$fresh_bin" ] || [ ! -d "$$1" ] || chmod 0755 "$$1"
 
 .PHONY: xcode-install
 # Historical target name: this bootstraps Command Line Tools, not the full Xcode app.

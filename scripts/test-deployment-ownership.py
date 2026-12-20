@@ -48,6 +48,19 @@ class OwnershipTests(unittest.TestCase):
         self.assertEqual(foreign.read_text(), "foreign")
         self.assertFalse(self.state.exists())
 
+    def test_manifest_directory_and_records_are_private(self):
+        # SEC-007: the manifest directory is 0700 and every record file is 0600, so saved
+        # originals are readable only by the owning user.
+        self.target.write_text("original")
+        self.run_action("capture-file")
+        self.target.write_text("managed")
+        self.run_action("record-file")
+        self.assertEqual(self.state.stat().st_mode & 0o777, 0o700)
+        records = list(self.state.glob("*.json"))
+        self.assertTrue(records)
+        for record in records:
+            self.assertEqual(record.stat().st_mode & 0o777, 0o600, record)
+
     def test_unknown_or_modified_file_and_original_backup_preserved(self):
         self.target.write_text("original")
         self.run_action("restore-file")

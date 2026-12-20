@@ -24,6 +24,7 @@
     git_repos:
       - repo: 'https://github.com/tmux-plugins/tpm.git'
         dest: "{{ xdg_data_home }}/tmux/plugins/tpm"
+        version: "{{ tmux_tpm_version }}"  # pinned full SHA in defaults (v3.1.0)
 
 - name: Track or remove empty tmux plugin parent directories
   ansible.builtin.include_tasks: "{{ role_path }}/../xdg/tasks/ownership.yaml"

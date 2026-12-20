@@ -1,0 +1,22 @@
+# Gitleaks configuration. Extends the default ruleset; the only customization is a narrow
+# rule-level allowlist for confirmed MAP internal identifiers (SECURITY_REMEDIATION_PLAN
+# SEC-013). It suppresses generic-api-key false positives ONLY for two exact field formats
+# under .map/ (a git-ignored local state directory). It does not prune .map/ from scanning:
+# real secrets there, and every secret outside .map/, remain visible to all rules.
+#
+# regexTarget is "match", not "line": the allowlist is applied to each finding's own match
+# text, so a real secret sharing a line with an allowed identifier is still reported. A
+# line-targeted allowlist would suppress every generic-api-key finding on a matching line,
+# hiding adjacent real secrets (verified on fixtures). The regex is anchored to the field
+# name as it appears in the generic-api-key match (no leading quote).
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+[[rules.allowlists]]
+description = "MAP internal ids: confirmed hex formats of two fields under .map/ only"
+condition = "AND"
+paths = ['''(^|/)\.map/''']
+regexTarget = "match"
+regexes = ['''finalization_token"\s*:\s*"[0-9a-f]{48}"|finding_key"\s*:\s*"[0-9a-f]{64}"''']

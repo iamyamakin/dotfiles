@@ -12,17 +12,31 @@
   tags: always
 
 # These per-user roots are shared with other applications and survive uninstall.
-- name: Create user XDG directories
-  ansible.builtin.file:
+# Existing roots keep their current permissions; modes apply only to roots created here.
+- name: Inspect user XDG roots
+  ansible.builtin.stat:
     path: "{{ item.path }}"
-    mode: "{{ item.mode | default('0700') }}"
-    state: directory
   loop:
     - { path: "{{ xdg_bin_home }}", mode: "0755" }
-    - { path: "{{ xdg_cache_home }}" }
-    - { path: "{{ xdg_config_home }}" }
-    - { path: "{{ xdg_data_home }}" }
-    - { path: "{{ xdg_lib_home }}" }
-    - { path: "{{ xdg_state_home }}" }
+    - { path: "{{ xdg_cache_home }}", mode: "0700" }
+    - { path: "{{ xdg_config_home }}", mode: "0700" }
+    - { path: "{{ xdg_data_home }}", mode: "0700" }
+    - { path: "{{ xdg_lib_home }}", mode: "0700" }
+    - { path: "{{ xdg_state_home }}", mode: "0700" }
+  loop_control:
+    label: "{{ item.path }}"
+  register: xdg_root_state
   when: desired_state == 'present'
+
+- name: Create only missing user XDG directories
+  ansible.builtin.file:
+    path: "{{ item.item.path }}"
+    mode: "{{ item.item.mode }}"
+    state: directory
+  loop: "{{ xdg_root_state.results }}"
+  loop_control:
+    label: "{{ item.item.path }}"
+  when:
+    - desired_state == 'present'
+    - not item.stat.exists
 ...

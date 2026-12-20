@@ -76,7 +76,6 @@
   vars:
     sync_src: "{{ role_path }}/files/zsh.d/"
     sync_dest: "{{ xdg_config_home }}/zsh/zsh.d/"
-    sync_owned: true
   when: desired_state == 'present'
 
 - name: Manage the account login shell

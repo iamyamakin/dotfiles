@@ -6,7 +6,6 @@
   vars:
     sync_src: "{{ role_path }}/files/nvim.d/"
     sync_dest: "{{ xdg_config_home }}/nvim/"
-    sync_owned: true
     sync_excludes:
       - lazy-lock.json
       - spell/

@@ -425,6 +425,10 @@ end)
 test('a failed headless plugin bootstrap exits with a diagnostic', function()
     local temp = vim.fn.tempname()
     vim.fn.mkdir(temp, 'p')
+    -- The fail-closed bootstrap reads the lockfile from stdpath('config') before cloning, so
+    -- seed it there (XDG_CONFIG_HOME=temp below); the fake git then makes the clone fail.
+    vim.fn.mkdir(temp .. '/nvim', 'p')
+    vim.fn.writefile(vim.fn.readfile(config .. '/lazy-lock.json'), temp .. '/nvim/lazy-lock.json')
     local git = temp .. '/git'
     vim.fn.writefile({ '#!/bin/sh', 'echo offline >&2', 'exit 17' }, git)
     vim.fn.setfperm(git, 'rwx------')
@@ -452,7 +456,7 @@ test('a failed headless plugin bootstrap exits with a diagnostic', function()
     }):wait(5000)
     vim.fn.delete(temp, 'rf')
     equal(1, result.code)
-    assert(result.stderr:find('Failed to clone lazy.nvim', 1, true))
+    assert(result.stderr:find('clone failed', 1, true))
     assert(result.stderr:find('offline', 1, true))
 end)
 

@@ -17,7 +17,9 @@ already installed. File restoration does not protect packages or apps.
 | Restore a file or retry cleanup | [Deployment ownership](#deployment-ownership-and-local-cleanup) |
 | Configure Android or iOS tools | [Mobile development](#mobile-development-on-macos) |
 | Check editor behavior | [Neovim project tools](#neovim-project-tools) |
+| Review dependency versions and trust assumptions | [Supply-chain pins and accepted risks](#supply-chain-pins-and-accepted-risks) |
 | Test changes without provisioning macOS | [Verification](#verification) |
+| Test installation and removal on Linux | [Ubuntu parity](#ubuntu-parity) |
 
 ## What the installer manages
 
@@ -37,8 +39,19 @@ See the [repository map](AGENTS.md#repository-map) for playbooks, inventory, rol
 
 Run commands from the repository root.
 For installation, use a terminal with Bash or Zsh as your login shell, network
-access and administrator credentials. Custom XDG roots must be absolute paths
-and must not point to your home directory or any of its ancestors.
+access and administrator credentials. Custom XDG roots must be absolute paths,
+must not point to your home directory or any of its ancestors, and must not
+coincide with or nest inside one another. Every existing root must belong to
+your user; a missing root must live under a directory your user owns. Running
+the installer as root is refused. Existing roots keep their current
+permissions: only missing roots are created, private (`0700`) except a newly
+created bin root (`0755`). The bootstrap `xdg-dirs` step creates intermediate
+directories such as `~/.local` under `umask 077`.
+
+Avoid sensitive directories such as `~/.ssh` even if they pass XDG validation.
+Initial deployment can replace existing files at managed paths after saving
+their originals in the [ownership records](#deployment-ownership-and-local-cleanup).
+Unrelated files in the configuration tree stay in place.
 
 ### Check the environment
 
@@ -76,6 +89,17 @@ local edits or deletions stay that way. The [Neovim role](roles/nvim/tasks/main.
 seeds the plugin lockfile once and runs `Lazy! restore` against the live configuration
 when available. Updating the repository lockfile alone will not replace a live copy.
 
+The Neovim bootstrap is fail-closed: it runs only the `lazy.nvim` commit pinned in the
+lockfile, from a pristine checkout, and exits with a diagnostic before loading any plugin
+if the lockfile is missing, the pin is invalid or unfetchable, or the checkout is modified.
+The first launch needs network access to fetch the pinned commit. There is no
+fallback to a moving branch.
+
+After deliberately updating live plugin revisions, use `make nvim-lock` to copy
+the live lockfile into the repository. This overwrites the repository lockfile
+without updating installed plugins. Save any pending edits first and review
+the resulting diff before committing.
+
 ### Verify installation
 
 Open a new login shell to load the deployed environment. Check that each command
@@ -112,24 +136,76 @@ Make removes installed [inventory casks](scripts/brew-casks.py) and runs the
 playbook with `desired_state=absent`. The [Homebrew role](roles/brew/tasks/main.yaml)
 removes matching non-Python formulas with `--ignore-dependencies` and runs
 `brew autoremove`. These steps can affect other software. Make then runs the
-official Homebrew uninstaller against the prefix. Review leftovers carefully,
-especially on Intel Macs where other tools may share `/usr/local`.
+[Homebrew uninstaller](#homebrew-installer-pin) against the prefix if the
+download step ran. Review leftovers carefully, especially on Intel Macs where
+other tools may share `/usr/local`.
 
 The bootstrap removes its own shell initialization from the original profile,
 even if you switched shells. For profiles predating ownership tracking, it
 prints the path and exact `brew shellenv` line to review and remove.
+
+### Homebrew installer pin
+
+[scripts/homebrew-installer.sh](scripts/homebrew-installer.sh) downloads the upstream
+installer and uninstaller from a pinned commit (`INSTALL_REF`) and verifies each script's
+SHA-256 before execution. The Ubuntu parity harness uses the same script.
+When the configured Homebrew executable is available, `make uninstall` downloads
+and verifies the uninstaller before removing casks and running the absent playbook.
+It runs the saved script after the playbook succeeds, trusting that processes
+under your account have left the temporary file intact.
+
+To review a new pin, run this from the repository root. It compares the current
+pin with upstream HEAD in a temporary clone and hashes both candidate scripts
+without running them.
+
+```sh
+(
+  set -eu
+  old=$(sed -n 's/^INSTALL_REF=//p' scripts/homebrew-installer.sh)
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  git clone --bare https://github.com/Homebrew/install.git "$tmp/upstream"
+  cd "$tmp"
+  ref=$(git --git-dir=upstream rev-parse HEAD)
+  git --git-dir=upstream diff "$old" "$ref" -- install.sh uninstall.sh
+  printf 'INSTALL_REF=%s\n' "$ref"
+  for script in install.sh uninstall.sh; do
+    git --git-dir=upstream show "$ref:$script" > "$script"
+  done
+  shasum -a 256 install.sh uninstall.sh
+)
+```
+
+Review the diff before accepting the revision. Set `INSTALL_REF` to the printed
+commit, `INSTALL_SHA256` to the hash of `install.sh` and `UNINSTALL_SHA256` to the
+hash of `uninstall.sh`. Keep all three in one commit. Run the following checks
+before committing, with Docker running for [Ubuntu parity](#ubuntu-parity).
+
+```sh
+python3 scripts/test-review-bootstrap.py
+python3 scripts/test-bootstrap-lifecycle.py
+make ubuntu-check-fast
+```
+
+The pin covers only the installer scripts. Homebrew core and bottles still
+move with upstream.
 
 ## Troubleshooting
 
 | Symptom | First check |
 | --- | --- |
 | Setup stopped after a developer tools prompt | Finish [Command Line Tools setup](#check-the-environment) and retry. |
+| XDG root validation failed | Check [path ownership and overlap](#install-and-uninstall-on-macos), including symlink targets. |
+| Homebrew checksum mismatch | Stop and verify the [pinned revision and script hashes](#homebrew-installer-pin) before retrying. |
 | A cask needs authorization | Run [installation](#install-or-reapply) from an interactive terminal. |
 | Reinstall left a file unchanged | Check [local edits and directory identity](#when-cleanup-leaves-files-behind). |
 | Neovim refuses to start | Compare `nvim --version` with the [minimum](#neovim-project-tools). |
+| Neovim reports a missing lockfile | Check the live `nvim/lazy-lock.json` under your XDG config root and the [ownership records](#when-cleanup-leaves-files-behind). |
+| Modified lazy.nvim checkout | Run `git status` in the reported checkout and save local work before recovery. |
 | Plugins remain on old revisions | Compare the [live and repository lockfiles](#install-or-reapply). |
 | Cleanup left files or reported `changed=false` | Check the [original path and records](#retry-cleanup-for-one-tree). |
 | Ubuntu checks fail to start | Check Docker and network access before [retrying](#ubuntu-parity). |
+| Build context hygiene check failed | Inspect the reported paths inside the [allowed source trees](#ubuntu-parity), including untracked files. |
 
 ## Mobile development on macOS
 
@@ -215,12 +291,10 @@ must supply their own DAP configuration.
 
 ### Navigation and clipboard
 
-Snacks replaces the old FzfLua commands.
-
-| Action | Current command | Previous command |
-| --- | --- | --- |
-| Find files | `:lua Snacks.picker.files()` | `:FzfLua files` |
-| Find TODO comments | `:lua Snacks.picker.todo_comments()` | `:TodoFzfLua` |
+| Action | Command |
+| --- | --- |
+| Find files | `:lua Snacks.picker.files()` |
+| Find TODO comments | `:lua Snacks.picker.todo_comments()` |
 
 For other sources, use `:lua Snacks.picker.<source>()` or
 `GlobalUtils.pick.open(<source>, <options>)`. Flash jump uses `<leader>j` and
@@ -250,6 +324,12 @@ deployment. Local edits, local deletions and additional files survive.
 Uninstall restores the original file or symlink when its deployed version still
 matches. A pre-existing or locally changed Git plugin checkout also survives.
 Keep the ownership records to enable restoration.
+
+Avoid editing managed files during install or uninstall. The ownership helper
+serializes runs that share the same lock directory and rechecks files in
+managed trees before changing them. It trusts other processes running under
+your account. An editor can still save a change between the final check and
+the write, and the helper can overwrite that change (a TOCTOU race).
 
 File ownership covers recorded paths only. Keep separate backups of untracked data
 and symlink targets. Packages, apps and arbitrary system changes are outside file
@@ -341,8 +421,25 @@ use `recover-original` to export the saved tree entry.
 If a run stops between cloning a managed Git checkout and recording its
 identity, the next run reports the checkout path. Move that directory aside
 and rerun to finish installation or removal. Keep the copy for any local work.
-`ansible-playbook --check` previews synchronization and restoration of managed
-configuration files.
+
+### Preview managed file changes
+
+On macOS with Homebrew, Poetry, project dependencies and Ansible collections
+installed, run the first command to preview installation or the second to
+preview removal. Use the original XDG paths and keep `--check` in both commands.
+
+```sh
+poetry run ansible-playbook playbooks/personal.yaml --check -l personal \
+  -e desired_state=present -e brew_casks_from_terminal=true
+poetry run ansible-playbook playbooks/personal.yaml --check -l personal \
+  -e desired_state=absent -e brew_casks_from_terminal=true
+```
+
+The playbook may prompt for a sudo password. It renders temporary files and
+previews managed file changes. It skips Git checkout management, login shell
+changes and macOS preference updates. These commands also omit Make's cask
+operations and Homebrew installer or uninstaller. For one tree, use the
+[cleanup preview](#retry-cleanup-for-one-tree).
 
 ### Shell, preferences and runtime data
 
@@ -361,10 +458,61 @@ created by this installer and still empty. Installations predating the manifest
 are preserved when ownership cannot be established; inspect legacy leftovers and
 backups manually.
 
+## Supply-chain pins and accepted risks
+
+What is pinned versus what moves with upstream:
+
+| Component | Mechanism | State |
+| --- | --- | --- |
+| Python dependencies | [poetry.lock](poetry.lock) | pinned |
+| Ansible collections | [requirements.yml](requirements.yml) | pinned |
+| Neovim plugins | [lazy-lock.json](roles/nvim/files/nvim.d/lazy-lock.json) | pinned |
+| Homebrew install/uninstall scripts | commit SHA + SHA-256 ([installer](scripts/homebrew-installer.sh)) | pinned |
+| tmux plugin manager (tpm) | full commit SHA in [the tmux role defaults](roles/tmux/defaults/main.yaml) | pinned |
+| Homebrew formulas and casks | the brew index | moving |
+| Mason tools | `ensure_installed` presence checks | moving |
+| tpm plugins | `prefix+I` / `prefix+U` | moving |
+| Ubuntu parity base image | `ubuntu:24.04` tag | moving |
+
+Pins fix the addressed revision; they do not imply a vulnerability scan of the pinned content.
+Moving layers are accepted deliberately and reviewed periodically:
+
+- **Mason tools** have no native lockfile; custom version pins would be unused complexity for a
+  minimal tool list. Presence is checked, versions are not pinned.
+- **The parity base image** uses the `ubuntu:24.04` tag. The disposable container
+  (`--rm`) provides passwordless sudo for Ansible `become` and the Homebrew installer.
+  Keep secrets out of the [build context](#ubuntu-parity) and the container environment.
+- **This repository is public** by choice; the operator data in it is intentional. The macOS
+  `personal.yaml` group vars are excluded from the parity image.
+- **Kitty clipboard** allows writes and prompts for both read selections; the policy is pinned by
+  [a regression](scripts/test-review-bootstrap.py).
+- **The [MAP 3.39.1 patch](scripts/mapify-3.39.1.patch)** includes agent instructions.
+  Treat them as data during review. Review the full patch whenever it or the upstream version changes.
+- **Homebrew formula versions** are not pinned; `brew_update` keeps the index current and
+  versioned formulas (for example `postgresql@18`) stay explicit.
+
+The [ownership manifest](scripts/deployment-ownership.py) stores saved originals in a `0700`
+directory with `0600` record files, readable only by the owning user; encryption is not warranted
+inside that trust boundary. Keep secrets out of managed configuration files.
+Ownership tracking starts when the installer first records each path. It cannot
+recover earlier contents lost before that point. Back up configurations deployed
+by older installers before migrating.
+
+AI assistance uses loopback proxies and CLI agents. With cloud forwarding, code
+leaves the machine. Keep credentials out of the configuration and forwarded content.
+
 ## Verification
 
 Run checks from the repository root. The [verification matrix](AGENTS.md#verification)
 maps changes to required tests.
+
+- [Neovim tests](#neovim-tests)
+- [Ubuntu parity](#ubuntu-parity)
+- [Filesystem and bootstrap tests](#filesystem-and-bootstrap-tests)
+- [Secret scanning](#secret-scanning)
+
+Check each test summary for skipped cases. A suite can exit successfully even
+when a missing dependency caused every test to be skipped.
 
 Run `make docs-check` with markdownlint, Python 3 and a shell. It lints this README
 and the [root](AGENTS.md) and [Neovim](roles/nvim/AGENTS.md) agent guides.
@@ -389,10 +537,30 @@ nvim --headless -u NONE -l scripts/test-nvim-oxc.lua
 nvim --headless -u NONE -l scripts/test-nvim-languages.lua
 ```
 
+The [bootstrap regression](scripts/test-nvim-bootstrap.py) runs the fail-closed `lazy.nvim`
+bootstrap in isolated temporary XDG roots (it does not load plugins). Its clone/fetch cases
+need network access and skip when GitHub is unreachable.
+
+```sh
+python3 scripts/test-nvim-bootstrap.py
+```
+
 ### Ubuntu parity
 
 Use a running Docker daemon and network access. The [parity harness](scripts/container-parity.sh)
 runs installation and removal inside Ubuntu. It does not exercise macOS casks or preferences.
+
+**Before building**, check for untracked files in `playbooks/`, `inventory/`,
+`roles/` and `scripts/`. The [Docker rules](.dockerignore) allow these trees plus
+`ansible.cfg`, `requirements.yml` and `poetry.lock`. They exclude the exact path
+`inventory/group_vars/personal.yaml` and, at any depth, `__pycache__/`, `*.pyc`,
+`.DS_Store`, `*.log`, `.ansible/`, `.qwen/`, `.map/` and `.git/`.
+Other files in allowed trees can enter the local image even when Git ignores them.
+
+**After the build**, the harness checks the repository inside the image for
+those excluded paths and for `SECURITY_*.md` at any depth. A nested audit report
+can therefore enter the image and then fail the check. The check covers only
+the listed patterns. Keep the image local.
 
 | Command | Coverage |
 | --- | --- |
@@ -410,16 +578,54 @@ The Ansible checks use existing local dependencies and temporary directories.
 They do not provision the host or change its login shell. The screenshots suite
 also runs the Swift preference tests on macOS only.
 
+#### Bootstrap and installation
+
 ```sh
 python3 scripts/test-review-bootstrap.py
 python3 scripts/test-bootstrap-lifecycle.py
-python3 scripts/test-deployment-ownership.py
-bash scripts/test-mobile-tooling.sh
 bash scripts/test-remove-prefix.sh
 poetry run python3 scripts/test-playbook-contract.py
-python3 scripts/test-commit-msg.py
+```
+
+#### Deployment and ownership
+
+```sh
+python3 scripts/test-deployment-ownership.py
 poetry run python3 scripts/test-config-ownership.py
 poetry run python3 scripts/test-zsh-ownership.py
 poetry run python3 scripts/test-nvim-ownership.py
+```
+
+#### Security and repository policies
+
+The allowlist tests require both Git and Gitleaks on `PATH`.
+
+```sh
+python3 scripts/test-commit-msg.py
+python3 scripts/test-gitleaks-allowlist.py
+```
+
+#### Mobile tooling and macOS preferences
+
+```sh
+bash scripts/test-mobile-tooling.sh
 poetry run python3 scripts/test-screenshots-ownership.py
 ```
+
+### Secret scanning
+
+Gitleaks runs in the [pre-commit hook](lefthook.yaml) on staged files and can be run manually
+(`gitleaks dir . --redact`, `gitleaks git . --redact`). [.gitleaks.toml](.gitleaks.toml) extends
+the default ruleset with one narrow rule-level allowlist: it suppresses `generic-api-key`
+false positives only for the confirmed MAP identifier formats (`finalization_token`, 48 hex;
+`finding_key`, 64 hex) under the git-ignored `.map/` directory.
+
+The allowlist applies to individual matches (`regexTarget = "match"`). Other
+matches on the same line, other rules and findings outside `.map/` remain
+unaffected. The [regression tests](scripts/test-gitleaks-allowlist.py) exercise
+these cases with synthetic data, including force-staged files.
+
+Review each finding. Gitleaks can truncate a match and still flag a valid
+identifier. Conversely, the allowlist can suppress a credential that matches
+the exact field and format inside `.map/`. Scanning cannot guarantee detection
+of every credential. Never force-add or commit ignored local state.

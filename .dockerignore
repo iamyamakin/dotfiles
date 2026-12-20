@@ -1,18 +1,33 @@
-# Nothing that could carry a credential or bloat a layer.
+# Deny everything by default. Allow the configuration, dependency files and source
+# trees needed for the image build and the parity run.
 #
+# New top-level files and directories stay out by default. Inside allowed trees,
+# untracked files still enter the local image unless a deny pattern excludes them.
+# The image is never published.
+*
+!playbooks/
+!inventory/
+!roles/
+!scripts/
+!ansible.cfg
+!requirements.yml
+!poetry.lock
+
+# Nested denies come after the allowlist because later rules win. The `**/` prefix is
+# required for depth: a bare `*.log` or `.DS_Store` matches only the context root.
+# Tool-state and Git metadata directories are excluded at any depth, including inside an
+# allowed tree (e.g. a stray inventory/.ansible), so local state never reaches a layer.
+**/__pycache__/
+**/*.pyc
+**/.DS_Store
+**/*.log
+**/.ansible/
+**/.qwen/
+**/.map/
+**/.git/
+
 # inventory/group_vars/personal.yaml carries the operator's real name and GitHub noreply
 # address. The container runs `-l linux` and never reads the macOS group vars, so the file has
 # no business being in an image layer at all: without this line the address is readable from
 # any running container.
 inventory/group_vars/personal.yaml
-.git/
-.ssh/
-.map/
-.agents/
-.claude/
-.codegraph/
-.codex/
-openspec/
-.mcp.json
-*.log
-.DS_Store

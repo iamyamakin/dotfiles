@@ -5,7 +5,8 @@
 #
 # Modules in use (grep over roles/ and playbooks/):
 #   community.general.homebrew, .homebrew_cask, .homebrew_tap, .osx_defaults
-#   ansible.posix.synchronize
+# ansible.posix is still pinned but no longer called: its .synchronize branch was removed
+# (SEC-014). Dropping the collection is the separate dependency-cleanup decision.
 #
 # Install with `make collections-install`; `make install` depends on it.
 collections:

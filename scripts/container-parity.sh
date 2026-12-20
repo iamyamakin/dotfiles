@@ -59,6 +59,21 @@ manifest() {
 
 step() { printf '\n=== %s ===\n' "$*"; }
 
+step "build context hygiene"
+# Real context-membership check on every run: the .dockerignore allowlist must keep local
+# and sensitive state out of the image. Growing this list to force a pass hides a leak.
+leaks=$(find "$REPO" \
+    \( -name .qwen -o -name .map -o -name .ansible -o -name .git \
+       -o -name 'SECURITY_*.md' -o -name __pycache__ -o -name '*.pyc' \
+       -o -name .DS_Store -o -name '*.log' \
+       -o -path "$REPO/inventory/group_vars/personal.yaml" \) -print)
+if [ -n "$leaks" ]; then
+    echo "Build context leaked local or sensitive paths into the image:" >&2
+    printf '%s\n' "$leaks" >&2
+    exit 1
+fi
+echo "  no local or sensitive paths in the repo copy"
+
 config_home=${XDG_CONFIG_HOME:-"$HOME/.config"}
 ripgrep_link="$config_home/ripgrep/ripgreprc"
 link_target=parity-user.conf
@@ -96,14 +111,13 @@ if ! [ -x "$BREW_PREFIX/bin/brew" ]; then
     # makes git fail fast instead of trying to prompt for credentials that a non-tty run can
     # never supply. If every attempt prints "could not read Username for 'https://github.com'"
     # on a public repo, that is the HTTP/2 failure above, not an auth or rate-limit problem.
-    # The installer is downloaded to a file first. With `bash -c "$(curl ...)"` a curl failure
-    # yields an empty script that exits 0, so the retry loop would break on attempt 1 without
-    # ever retrying — exactly the failure it exists to handle.
-    installer="$ART/brew-install.sh"
+    # homebrew-installer.sh downloads to a file, verifies the pinned commit's SHA-256 and
+    # only then executes. With `bash -c "$(curl ...)"` a curl failure yields an empty script
+    # that exits 0, so the retry loop would break on attempt 1 without ever retrying —
+    # exactly the failure it exists to handle. Host and container share this one path.
     for backoff in 5 30 90; do
         echo "  attempt (next wait ${backoff}s on failure)"
-        if curl -fsSL -o "$installer" https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh \
-           && GIT_TERMINAL_PROMPT=0 NONINTERACTIVE=1 /bin/bash "$installer"; then
+        if GIT_TERMINAL_PROMPT=0 NONINTERACTIVE=1 bash "$REPO/scripts/homebrew-installer.sh" install; then
             break
         fi
         # A non-zero exit can still leave a working brew (its final `brew update` can fail on its

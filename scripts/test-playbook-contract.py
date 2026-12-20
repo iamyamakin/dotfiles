@@ -2,10 +2,13 @@
 """Read-only host selection and invalid-state assertions; never run role tasks."""
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
 import unittest
+
+import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 ANSIBLE = shutil.which("ansible-playbook")
@@ -86,6 +89,77 @@ class PlaybookContractTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertIn("desired_state must be 'present' or 'absent'", result.stdout)
         self.assertIn("changed=0", result.stdout)
+
+    def test_git_repos_pin_a_full_commit_sha(self):
+        self.assert_git_pins(ROOT)
+
+    def test_inventory_overrides_must_pin_full_commits(self):
+        for directory in ("tasks", "defaults"):
+            path = Path("roles/tmux") / directory / "main.yaml"
+            (self.root / path.parent).mkdir(parents=True)
+            shutil.copyfile(ROOT / path, self.root / path)
+        inventory = self.root / "inventory"
+        groups = inventory / "group_vars"
+        groups.mkdir(parents=True)
+        pin = "a" * 40
+        (groups / "dotfiles.yaml").write_text(f"tmux_tpm_version: {pin}\n")
+        self.assert_git_pins(self.root)
+
+        for path, template in (
+            (groups / "linux.yaml", "tmux_tpm_version: {}\n"),
+            (inventory / "hosts.yml", "all:\n  hosts:\n    localhost:\n      tmux_tpm_version: {}\n"),
+        ):
+            for value in ("main", "v3.1.0", "abcdef0", "''", "null"):
+                with self.subTest(path=path, value=value):
+                    path.write_text(template.format(value))
+                    with self.assertRaisesRegex(AssertionError, "tmux_tpm_version"):
+                        self.assert_git_pins(self.root)
+            path.unlink()
+
+    def assert_git_pins(self, root):
+        # SEC-003: every managed Git checkout must pin an immutable full 40-hex commit SHA,
+        # never a moving tag/branch or a short SHA. The only consumer today is tmux/tpm.
+        def values_for(node, key):
+            if isinstance(node, dict):
+                for name, value in node.items():
+                    if name == key:
+                        yield value
+                    else:
+                        yield from values_for(value, key)
+            elif isinstance(node, list):
+                for item in node:
+                    yield from values_for(item, key)
+
+        def assert_pin(value, path, name):
+            if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{40}", value):
+                self.fail(f"{path}: {name} must pin a full 40-hex SHA")
+
+        checked = 0
+        variables = set()
+        for path in sorted((root / "roles").rglob("*.yaml")):
+            for repos in values_for(yaml.safe_load(path.read_text()), "git_repos"):
+                for entry in repos:
+                    checked += 1
+                    version = entry.get("version")
+                    self.assertIsInstance(version, str, f"{path}: expected a Git version string")
+                    ref = re.fullmatch(r"\{\{\s*(\w+)\s*\}\}", version)
+                    if ref:
+                        name = ref.group(1)
+                        variables.add(name)
+                        defaults = path.parent.parent / "defaults" / "main.yaml"
+                        data = yaml.safe_load(defaults.read_text()) or {}
+                        assert_pin(data.get(name), defaults, name)
+                    else:
+                        assert_pin(version, path, entry.get("repo"))
+        self.assertGreater(checked, 0, "expected at least one git_repos entry (tmux/tpm)")
+
+        # Check every definition, even when another group or host overrides it.
+        for path in sorted((root / "inventory").rglob("*")):
+            if path.suffix in (".yaml", ".yml") and path.is_file():
+                data = yaml.safe_load(path.read_text())
+                for name in sorted(variables):
+                    for value in values_for(data, name):
+                        assert_pin(value, path, name)
 
 
 if __name__ == "__main__":

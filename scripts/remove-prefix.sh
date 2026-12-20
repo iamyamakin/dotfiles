@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
 # Clean a dedicated Homebrew prefix in the disposable Linux parity container.
-# Refuse HOME, /usr/local, /usr, and their physical ancestors.
-# Confirmation is required. DOTFILES_ASSUME_YES=1 skips it (the container harness sets that).
-# A non-tty run without it refuses rather than hanging on a prompt nobody can answer.
+#
+# Allowlist (checked first, before existence): only dedicated Homebrew prefixes may be
+# removed — the parity container's /home/linuxbrew/.linuxbrew and the per-user
+# $HOME/.linuxbrew. System trees (/usr, /etc, /System, /var, /opt/homebrew, ...) and any
+# other path are refused even when absent. Physical resolution must match the expected
+# entry, so a symlink component that redirects the prefix elsewhere is refused.
+#
+# Removal is a separate phase below: identity guards (defense in depth), confirmation,
+# then sudo rm. Confirmation is required; DOTFILES_ASSUME_YES=1 skips it (the container
+# harness sets that). A non-tty run without it refuses rather than hanging on a prompt.
 # scripts/test-remove-prefix.sh exercises every refusal branch with sudo shimmed.
 set -euo pipefail
 
@@ -18,14 +25,39 @@ case "$prefix" in
         echo "  A relative path would resolve against whatever directory the caller ran in." >&2
         exit 1;;
 esac
-if [ ! -d "$prefix" ]; then
-    echo "No prefix at $prefix; nothing to remove"
-    exit 0
-fi
 if [ ! -d "${HOME:-}" ]; then
     echo "Refusing: \$HOME ('${HOME:-}') is not a directory, so the guard cannot run." >&2
     exit 1
 fi
+
+# --- Allowlist phase: recognize only dedicated Homebrew prefixes. ---
+system_prefix="/home/linuxbrew/.linuxbrew"
+user_prefix_physical="$(cd "$HOME" && pwd -P)/.linuxbrew"
+user_prefix_lexical="$HOME/.linuxbrew"
+refuse_not_dedicated() {
+    echo "Refusing: '$prefix' is not a dedicated Homebrew prefix ($system_prefix or \$HOME/.linuxbrew)." >&2
+    exit 1
+}
+if [ -d "$prefix" ]; then
+    # An existing prefix must physically resolve to an allowed entry. A symlink that
+    # redirects it elsewhere resolves to a different path and is refused.
+    prefix_physical="$(cd "$prefix" && pwd -P)"
+    if [ "$prefix_physical" != "$system_prefix" ] && [ "$prefix_physical" != "$user_prefix_physical" ]; then
+        refuse_not_dedicated
+    fi
+else
+    # An absent allowed prefix is a no-op; any other absent path is still refused.
+    trimmed=$prefix
+    while [ "$trimmed" != "/" ] && [ "${trimmed%/}" != "$trimmed" ]; do trimmed=${trimmed%/}; done
+    case "$trimmed" in
+        "$system_prefix"|"$user_prefix_lexical"|"$user_prefix_physical")
+            echo "No prefix at $prefix; nothing to remove"
+            exit 0 ;;
+        *) refuse_not_dedicated ;;
+    esac
+fi
+
+# --- Removal phase: identity guards, confirmation, then sudo rm. ---
 
 # -L follows a symlink so a link to $HOME is refused, not merely unlinked.
 id_of() {

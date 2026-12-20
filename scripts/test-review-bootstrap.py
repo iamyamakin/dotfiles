@@ -2,6 +2,7 @@
 """Regression checks without a Docker daemon, network or real user profile."""
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
@@ -104,13 +105,56 @@ p.write_text(''.join(line + '\\n' for line in p.read_text().splitlines() if line
     sleep.write_text('#!/bin/sh\nexit 0\n')
     sleep.chmod(0o755)
     retrylog = base / 'retry.log'
-    env = dict(os.environ, PATH=str(base) + os.pathsep + os.environ['PATH'], RETRY_LOG=str(retrylog))
+    # The retry block now delegates to the pinned installer, which needs REPO.
+    env = dict(os.environ, PATH=str(base) + os.pathsep + os.environ['PATH'],
+               RETRY_LOG=str(retrylog), REPO=str(ROOT))
     result = subprocess.run(['bash', '-c', 'set -eu\nBREW_PREFIX="$1/missing"\nART="$1"\nbrew_healthy() { return 1; }\n' + block,
                              'test', str(base)], env=env, capture_output=True, text=True)
     assert result.returncode == 1, result
     assert len(retrylog.read_text().splitlines()) == 3
     assert 'after 3 attempts' in result.stderr
     print('PASS: failed Homebrew curl retries three times and fails closed')
+
+# The installer is pinned to a full commit SHA with per-script checksums verified before
+# execution; the container reuses the same path instead of downloading from a moving ref.
+installer_script = (ROOT / 'scripts/homebrew-installer.sh').read_text()
+assert re.search(r'^INSTALL_REF=[0-9a-f]{40}$', installer_script, re.MULTILINE)
+assert re.search(r'^INSTALL_SHA256=[0-9a-f]{64}$', installer_script, re.MULTILINE)
+assert re.search(r'^UNINSTALL_SHA256=[0-9a-f]{64}$', installer_script, re.MULTILINE)
+assert 'https://raw.githubusercontent.com/Homebrew/install/${INSTALL_REF}/${action}.sh' in installer_script
+assert '/HEAD/' not in installer_script
+assert installer_script.index('checksum mismatch') < installer_script.index('/bin/bash "$installer" "$@"')
+assert '-O extglob -n' in installer_script
+assert 'raw.githubusercontent.com' not in harness  # parity delegates to the pinned installer
+print('PASS: Homebrew installer pinned by commit SHA and checksum before execution')
+
+# The build context is fail-closed: deny all, allow only the provisioning set, then deny
+# known local artifacts at any depth. Later rules win, so every allow must precede the
+# nested denies. Bare `*.log`/`.DS_Store` would match only the context root.
+dockerignore = [line.strip() for line in (ROOT / '.dockerignore').read_text().splitlines()
+                if line.strip() and not line.strip().startswith('#')]
+assert dockerignore[0] == '*'
+allowed = ['!playbooks/', '!inventory/', '!roles/', '!scripts/',
+           '!ansible.cfg', '!requirements.yml', '!poetry.lock']
+denied = ['**/__pycache__/', '**/*.pyc', '**/.DS_Store', '**/*.log',
+          '**/.ansible/', '**/.qwen/', '**/.map/', '**/.git/',
+          'inventory/group_vars/personal.yaml']
+for entry in allowed + denied:
+    assert entry in dockerignore, entry
+assert '!Makefile' not in dockerignore  # the image runs the bash harness, not make
+for deny in denied:
+    assert all(dockerignore.index(allow) < dockerignore.index(deny) for allow in allowed)
+print('PASS: dockerignore allowlist, nested denies and rule order')
+
+# SEC-014: the dangerous plain-sync branch is gone. No role task may invoke the
+# ansible.posix.synchronize module (a comment may still name it), and sync_tree.yaml must
+# deploy through ownership unconditionally (no sync_owned opt-in).
+for role_file in (ROOT / 'roles').rglob('*.yaml'):
+    assert 'ansible.posix.synchronize:' not in role_file.read_text(), role_file
+sync_tree = (ROOT / 'roles/xdg/tasks/sync_tree.yaml').read_text()
+assert 'sync_owned' not in sync_tree
+assert 'ownership_action: sync' in sync_tree
+print('PASS: no ansible.posix.synchronize in roles; sync_tree is ownership-only')
 
 kitty = (ROOT / 'roles/kitty/files/kitty.conf').read_text()
 policy = next(line.split()[1:] for line in kitty.splitlines() if line.startswith('clipboard_control '))

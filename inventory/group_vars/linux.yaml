@@ -30,10 +30,9 @@ brew_packages:
   formulas: "{{ brew_formulas_minimal if brew_minimal | bool else brew_formulas_linux }}"
 
 brew_formulas_minimal:
-  # ansible.posix.synchronize (roles/nvim, roles/zsh, roles/kitty) shells out to rsync.
-  # macOS ships it; a stock Ubuntu image does not, so a Linux run dies with
-  # "Failed to find required executable rsync" the moment the first role syncs a config.
-  # roles/brew runs before those three in the play, so installing it here is enough.
+  # rsync is no longer called by any role: the ansible.posix.synchronize branch was removed
+  # (SEC-014) and config deployment goes through deployment ownership. It is retained for now
+  # pending the separate dependency-cleanup decision; removing it is out of scope here.
   - rsync
   - git
   - zsh
@@ -41,7 +40,7 @@ brew_formulas_minimal:
   - tmux
   - ripgrep
 
-# Everything in the common list plus what a stock Ubuntu image lacks. rsync is required by
-# ansible.posix.synchronize (roles/nvim, roles/zsh, roles/kitty); macOS ships it, Ubuntu does not.
+# Everything in the common list plus rsync, retained for now although no role calls it since
+# the synchronize branch was removed (SEC-014); its removal is a separate cleanup decision.
 brew_formulas_linux: "{{ brew_formulas_common + ['rsync'] }}"
 ...

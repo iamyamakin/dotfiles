@@ -1,0 +1,5 @@
+---
+# Pinned tmux plugin manager commit (v3.1.0, peeled tag). A full immutable SHA, not a moving
+# tag. Overridable so isolated test fixtures can supply their own checkout commit.
+tmux_tpm_version: '7bdb7ca33c9cc6440a600202b50142f401b6fe21'
+...

@@ -9,13 +9,17 @@ SCRIPT="$HERE/remove-prefix.sh"
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 
-mkdir -p "$T/shim" "$T/legit" "$T/home/sub"
+# The allowed fixture is the dedicated per-user prefix $HOME/.linuxbrew (HOME=$T/home).
+# It is a safe temporary directory; sudo is shimmed so nothing is ever deleted.
+mkdir -p "$T/shim" "$T/home/.linuxbrew" "$T/home/sub" "$T/emptyhome" "$T/elsewhere" "$T/symhome"
 mkdir -p "$T/physical-parent/home"
 printf '#!/bin/sh\necho "SUDO $*" >> "$RM_LOG"\n' > "$T/shim/sudo"
 chmod +x "$T/shim/sudo"
 ln -s "$T/home" "$T/home_link"
 ln -s / "$T/root_link"
 ln -s "$T/physical-parent/home" "$T/aliased_home"
+# A symlink component that redirects the dedicated prefix elsewhere must be refused.
+ln -s "$T/elsewhere" "$T/symhome/.linuxbrew"
 
 fail=0
 # run <expected-exit> <expected-sudo-calls> <label> <prefix> [assume_yes]
@@ -67,6 +71,7 @@ SH
 chmod +x "$T/shim/stat"
 
 H="$T/home"
+L="$T/home/.linuxbrew"
 for STAT_MODE in native gnu bsd; do
 export STAT_MODE
 echo "stat interface: $STAT_MODE"
@@ -89,27 +94,37 @@ run 1 0 "symlink to root"          "$T/root_link"     1
 run 1 0 "ancestor of \$HOME"       "$T"               1
 run 1 0 "ancestor: /"              "/"                1
 run 1 0 "physical ancestor of HOME alias" "$T/physical-parent" 1 "$T/aliased_home"
+# Allowlist: system trees and non-dedicated paths are refused even when absent.
+run 1 0 "system /usr/bin"          /usr/bin           1
+run 1 0 "system /etc"              /etc               1
+run 1 0 "system /System"           /System            1
+run 1 0 "system /var"              /var               1
+run 1 0 "system /opt/homebrew"     /opt/homebrew      1
+run 1 0 "not dedicated \$HOME/.homebrew" "$H/.homebrew" 1
+run 1 0 "arbitrary temp dir"       "$T/elsewhere"     1
+run 1 0 "symlink redirect of dedicated prefix" "$T/symhome/.linuxbrew" 1 "$T/symhome"
 # case-insensitive filesystems only: a different spelling of the same directory
 if [ -d "$(echo "$H" | tr '[:lower:]' '[:upper:]')" ] 2>/dev/null; then
     run 1 0 "\$HOME in other case"     "$(echo "$H" | tr '[:lower:]' '[:upper:]')" 1
 fi
 echo "confirmation gate:"
-run 1 0 "legit, non-tty, no bypass"  "$T/legit"
-run 1 0 "legit, ASSUME_YES=0"        "$T/legit"         0
-run 1 0 "legit, ASSUME_YES=yes"      "$T/legit"         yes
+run 1 0 "dedicated, non-tty, no bypass"  "$L"
+run 1 0 "dedicated, ASSUME_YES=0"        "$L"         0
+run 1 0 "dedicated, ASSUME_YES=yes"      "$L"         yes
 echo "happy path (exit 0, exactly one sudo rm):"
-run 0 1 "legit + ASSUME_YES=1"       "$T/legit"         1
-grep -q "SUDO rm -rf $T/legit" "$RM_LOG" || { echo "  FAIL sudo received wrong args: $(cat "$RM_LOG")"; fail=1; }
-run 0 0 "nonexistent prefix"         "$T/nope"          1
+run 0 1 "dedicated + ASSUME_YES=1"       "$L"         1
+grep -q "SUDO rm -rf $L" "$RM_LOG" || { echo "  FAIL sudo received wrong args: $(cat "$RM_LOG")"; fail=1; }
+run 0 0 "absent dedicated prefix (no-op)" "$T/emptyhome/.linuxbrew" 1 "$T/emptyhome"
+run 1 0 "absent non-dedicated prefix"  "$T/nope"        1
 
 done
 export STAT_MODE=ancestor_fail
 STAT_FAIL_PATH=$(cd "$T/home" && pwd -P)
 export STAT_FAIL_PATH
-run 1 0 "HOME identity fails closed" "$T/legit" 1
+run 1 0 "HOME identity fails closed" "$L" 1
 for STAT_MODE in fail malformed; do
     export STAT_MODE
-    run 1 0 "stat $STAT_MODE fails closed" "$T/legit" 1
+    run 1 0 "stat $STAT_MODE fails closed" "$L" 1
 done
 
 [ "$fail" = 0 ] && echo "ALL GUARD CASES PASS" || { echo "GUARD TEST FAILED"; exit 1; }

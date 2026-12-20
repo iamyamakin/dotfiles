@@ -40,6 +40,10 @@ def verify_roles(root):
         "commit refs/heads/main\ncommitter Example <t@example.invalid> 1 +0000\n"
         "data 4\nseed\nM 100644 inline tpm\ndata 4\nseed\n\ndone\n"
     ))
+    # The tmux role pins tpm to a full SHA (tpm_version default); point it at this fixture's
+    # own commit so the offline bare repo can satisfy the checkout.
+    tpm_fixture_sha = subprocess.run(["git", "-C", str(bare), "rev-parse", "HEAD"],
+                                     text=True, capture_output=True, check=True).stdout.strip()
     gitconfig = root / "fixture.gitconfig"
     run("git", "config", "--file", str(gitconfig), "url." + bare.as_uri() + ".insteadOf",
         "https://github.com/tmux-plugins/tpm.git")
@@ -53,7 +57,7 @@ def verify_roles(root):
 
     def deploy(desired_state, selected_roles=roles, check=False, **extra):
         variables = {"ansible_facts": facts, "ansible_python_interpreter": sys.executable,
-                     "desired_state": desired_state, **extra}
+                     "desired_state": desired_state, "tmux_tpm_version": tpm_fixture_sha, **extra}
         play = [{"name": "Isolated config role regression", "hosts": "localhost",
                  "connection": "local", "gather_facts": False, "vars": variables, "roles": selected_roles}]
         playbook = root / "test.json"
@@ -76,7 +80,15 @@ def verify_roles(root):
     assert not (home / ".local/bin").exists()
 
     # Seed the shared roots so the check-mode recap measures only the file deployment.
+    # An existing root keeps its nonstandard permissions; only missing roots get modes.
+    config_root = home / ".config"  # Already created by the local-content fixtures above.
+    os.chmod(config_root, 0o750)
     succeeds("present", ["xdg"])
+    assert config_root.stat().st_mode & 0o777 == 0o750
+    assert (home / ".cache").stat().st_mode & 0o777 == 0o700
+    assert (home / ".local/bin").stat().st_mode & 0o777 == 0o755
+    result = deploy("present", ["xdg"])
+    assert result.returncode == 0 and "changed=0 " in result.stdout, result.stdout
 
     def preview(state, expected, role="kitty"):
         result = deploy(state, [role], check=True)
