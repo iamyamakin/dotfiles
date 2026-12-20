@@ -2,6 +2,7 @@
 # The only git-hook system in this repo. Secrets (gitleaks), YAML (yamllint + ansible-lint),
 # Lua (stylua + luacheck) and Markdown (markdownlint) are checked on the staged files; line
 # endings and trailing whitespace are handled by .editorconfig, not by a hook.
+# A pre-push hook scans poetry.lock with osv-scanner when the push changes it (network).
 min_version: 1.11.3
 pre-commit:
   parallel: false
@@ -26,4 +27,9 @@ commit-msg:
   commands:
     commit-message-style:
       run: python3 scripts/check-commit-msg.py {1}
+pre-push:
+  commands:
+    deps-audit:
+      glob: 'poetry.lock'
+      run: make deps-audit
 ...

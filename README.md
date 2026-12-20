@@ -524,6 +524,11 @@ With the project dependencies, StyLua, Luacheck
 and markdownlint installed, `make lint` checks YAML, Ansible, Lua and Markdown.
 Run the relevant regression suites separately.
 
+Run `make deps-audit` with osv-scanner installed (`brew install osv-scanner`) and network
+access. It matches the versions in `poetry.lock` against the OSV advisory database, the same
+kind of check GitHub Dependabot runs after a push. The lefthook pre-push hook runs it
+automatically when a push changes `poetry.lock`; other pushes are not scanned.
+
 ### Neovim tests
 
 Use the installed plugins and language tools. Leave `DOTFILES_NVIM_CONFIG` unset

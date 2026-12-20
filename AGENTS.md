@@ -105,6 +105,7 @@ Verify unrelated files and user edits survive.
 | Prefix removal | `bash scripts/test-remove-prefix.sh` |
 | Mobile tooling | `bash scripts/test-mobile-tooling.sh` |
 | Commit message rules | `python3 scripts/test-commit-msg.py` |
+| `poetry.lock` dependency versions | `make deps-audit` (osv-scanner; network) |
 | Lint rules or multiple roles | `make lint` for YAML, Ansible, Neovim Lua and Markdown, plus applicable regressions |
 | Linux installs, deployment, Linux behavior, Docker context rules or parity harness | [Ubuntu parity](#ubuntu-parity) |
 

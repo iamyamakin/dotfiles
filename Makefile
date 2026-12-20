@@ -227,6 +227,14 @@ docs-check: ## Lint documentation and check local references and shell examples
 	@markdownlint AGENTS.md README.md roles/nvim/AGENTS.md
 	@python3 scripts/test-documentation.py
 
+# Matches the versions pinned in poetry.lock against the OSV advisory database (network).
+# Requires osv-scanner (brew install osv-scanner). Exit code 1 means known vulnerabilities
+# were found; other non-zero codes are scan errors. The lefthook pre-push hook runs this
+# target when a push changes poetry.lock.
+.PHONY: deps-audit
+deps-audit: ## Scan poetry.lock for known vulnerabilities (osv-scanner, network)
+	@osv-scanner scan source --lockfile=poetry.lock
+
 .PHONY: lint
 lint: ## Run yamllint, ansible-lint, stylua, luacheck, markdownlint
 	@poetry run yamllint .
